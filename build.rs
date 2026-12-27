@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 fn main() {
-    for path in ["assets", "backend", "include", "shared", "icon.png"] {
+    for path in ["backend", "include", "shared", "icon.png"] {
         println!("cargo:rerun-if-changed={path}");
     }
     let mut build = cc::Build::new();

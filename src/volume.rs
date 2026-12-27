@@ -29,14 +29,6 @@ const REPEAT_INTERVAL_NS: u64 = 55_000_000;
 const TOAST_DURATION_NS: u64 = 1_400_000_000;
 const STICK_THRESHOLD: f32 = 0.55;
 
-const PREV_ZH_PNG: &[u8] = include_bytes!("../assets/prev_zh.png");
-const NEXT_ZH_PNG: &[u8] = include_bytes!("../assets/next_zh.png");
-const PREV_ZH_KEY: u64 = 0x4f4d4e49_50524556;
-const NEXT_ZH_KEY: u64 = 0x4f4d4e49_4e455854;
-const PREV_ZH_ASPECT: f32 = 136.0 / 47.0;
-const NEXT_ZH_ASPECT: f32 = 136.0 / 47.0;
-static LABELS_LOADED: AtomicBool = AtomicBool::new(false);
-
 const VK_SHIFT: u8 = 0x10;
 const VK_LSHIFT: u8 = 0xA0;
 const VK_RSHIFT: u8 = 0xA1;
@@ -209,7 +201,6 @@ fn sync_config_to_host(s: &Services, pct: u8) {
 
 pub fn reset_on_shutdown() {
     POPUP_OPEN.store(false, Ordering::Relaxed);
-    LABELS_LOADED.store(false, Ordering::Relaxed);
     let to_save = {
         let mut st = lock();
         if st.dirty {
@@ -472,13 +463,13 @@ fn format_pill_label(pct: u8) -> String {
     }
 }
 
-pub fn draw_overlay(o: &Overlay, vol_prompt_rect: Option<(f32, f32, f32, f32)>) {
+pub fn draw_overlay(o: &Overlay) {
     let open = POPUP_OPEN.load(Ordering::Relaxed);
     let toast_until = TOAST_UNTIL.load(Ordering::Relaxed);
     let t = now();
     let toast_left = toast_until.saturating_sub(t);
     let show_toast = !open && toast_left > 0;
-    if !open && !show_toast && vol_prompt_rect.is_none() {
+    if !open && !show_toast {
         return;
     }
     let pct = PERCENT.load(Ordering::Relaxed);
@@ -507,153 +498,8 @@ pub fn draw_overlay(o: &Overlay, vol_prompt_rect: Option<(f32, f32, f32, f32)>) 
     };
 
     unsafe {
-        // 1. Native-style Prev/Next button prompt directly beneath the game's VOLUME (Y) row
-        // (Omni station only; never shifts the native VOLUME row; volume % is now shown inline
-        // inside the native VOLUME text itself, e.g. "音量（中） (75%)").
-        if let Some((vx, vy, _vw, vh)) = vol_prompt_rect {
-            if !LABELS_LOADED.load(Ordering::Relaxed) {
-                let (mut iw, mut ih) = (0u32, 0u32);
-                let ok_p = (o.image_load_memory)(
-                    o.ctx,
-                    PREV_ZH_KEY,
-                    PREV_ZH_PNG.as_ptr(),
-                    PREV_ZH_PNG.len(),
-                    &mut iw,
-                    &mut ih,
-                ) != 0;
-                let ok_n = (o.image_load_memory)(
-                    o.ctx,
-                    NEXT_ZH_KEY,
-                    NEXT_ZH_PNG.as_ptr(),
-                    NEXT_ZH_PNG.len(),
-                    &mut iw,
-                    &mut ih,
-                ) != 0;
-                if ok_p && ok_n {
-                    LABELS_LOADED.store(true, Ordering::Relaxed);
-                }
-            }
-            let row_h = (vh * 0.92).clamp(20.0 * u, 30.0 * u);
-            let py = vy + vh + 5.0 * u;
-            if py + row_h > o.height || vx < 0.0 {
-                static SKIP_CLIP_LOGGED: AtomicBool = AtomicBool::new(false);
-                if !SKIP_CLIP_LOGGED.swap(true, Ordering::Relaxed)
-                    && let Some(s) = crate::SERVICES.get()
-                {
-                    s.log(&format!(
-                        "Omni Radio: skip prompt out of bounds vx={vx:.1} py={py:.1} row_h={row_h:.1} screen={:.0}x{:.0}",
-                        o.width, o.height
-                    ));
-                }
-            }
-            if py + row_h <= o.height && vx >= 0.0 {
-                let flags = LAST_FLAGS.load(Ordering::Relaxed);
-                let powered = flags & crate::backend::POWERED != 0;
-                let caps = crate::skip::caps();
-                let can_prev = powered
-                    && (caps & (crate::skip::CAP_CONTROL | crate::skip::CAP_PREV)
-                        == (crate::skip::CAP_CONTROL | crate::skip::CAP_PREV));
-                let can_next = powered
-                    && (caps & (crate::skip::CAP_CONTROL | crate::skip::CAP_NEXT)
-                        == (crate::skip::CAP_CONTROL | crate::skip::CAP_NEXT));
-                let (flash_prev, flash_next) = crate::skip::flash_states(t);
-                let (prev_key, next_key) =
-                    crate::skip::hint_labels(crate::SERVICES.get().map(|s| s.host), t);
-
-                let key_scale = 0.72 * ts;
-                let mut pw_k = 0.0f32;
-                let mut ph_k = 0.0f32;
-                (o.measure)(o.ctx, Utf8::new(&prev_key), key_scale, &mut pw_k, &mut ph_k);
-                let mut nw_k = 0.0f32;
-                let mut nh_k = 0.0f32;
-                (o.measure)(o.ctx, Utf8::new(&next_key), key_scale, &mut nw_k, &mut nh_k);
-
-                let badge_h = (ph_k.max(nh_k) + 6.0 * u).clamp(18.0 * u, row_h);
-                let badge_y = py + (row_h - badge_h) * 0.5;
-                let glyph_h = (ph_k.max(nh_k) * 1.08).max(14.0 * u);
-                let glyph_y = py + (row_h - glyph_h) * 0.5;
-                let prev_gw = glyph_h * PREV_ZH_ASPECT;
-                let next_gw = glyph_h * NEXT_ZH_ASPECT;
-                let badge_pad_x = 6.0 * u;
-                let label_gap = 6.0 * u;
-                let item_gap = 18.0 * u;
-
-                let draw_item = |x: f32,
-                                 key: &str,
-                                 kw: f32,
-                                 kh: f32,
-                                 img_key: u64,
-                                 gw: f32,
-                                 enabled: bool,
-                                 flash: bool|
-                 -> f32 {
-                    let a = if flash {
-                        1.0
-                    } else if enabled {
-                        0.95
-                    } else {
-                        0.38
-                    };
-                    let bw = (kw + badge_pad_x * 2.0).max(badge_h);
-                    // Native-style rounded solid light keycap badge with dark key text.
-                    let (br, bg, bb) = if flash {
-                        (accent_top[0], accent_top[1], accent_top[2])
-                    } else {
-                        (0.92, 0.92, 0.94)
-                    };
-                    (o.rect)(o.ctx, x, badge_y + 1.0 * u, bw, badge_h, 0.0, 0.0, 0.0, 0.35 * a, 3.5 * u);
-                    (o.rect)(o.ctx, x, badge_y, bw, badge_h, br, bg, bb, a, 3.5 * u);
-                    (o.text)(
-                        o.ctx,
-                        x + bw * 0.5,
-                        badge_y + (badge_h - kh) * 0.5,
-                        Utf8::new(key),
-                        key_scale,
-                        0.08,
-                        0.08,
-                        0.10,
-                        a,
-                        1,
-                    );
-                    let lx = x + bw + label_gap;
-                    if LABELS_LOADED.load(Ordering::Relaxed) {
-                        // Subtle dark drop shadow behind white native-style text.
-                        (o.image_draw_memory)(
-                            o.ctx,
-                            img_key,
-                            lx + 1.0 * u,
-                            glyph_y + 1.0 * u,
-                            gw,
-                            glyph_h,
-                            0.0,
-                            0.0,
-                            0.0,
-                            0.65 * a,
-                            0,
-                        );
-                        (o.image_draw_memory)(
-                            o.ctx,
-                            img_key,
-                            lx,
-                            glyph_y,
-                            gw,
-                            glyph_h,
-                            if flash { accent_top[0] } else { 1.0 },
-                            if flash { accent_top[1] } else { 1.0 },
-                            if flash { accent_top[2] } else { 1.0 },
-                            a,
-                            0,
-                        );
-                    }
-                    lx + gw
-                };
-
-                let next_x = draw_item(vx, &prev_key, pw_k, ph_k, PREV_ZH_KEY, prev_gw, can_prev, flash_prev) + item_gap;
-                let _ = draw_item(next_x, &next_key, nw_k, nh_k, NEXT_ZH_KEY, next_gw, can_next, flash_next);
-            }
-        }
-
-        // 2. GTA VI / Vice City-style fine-grained percentage popup bar.
+        // Fine-grained percentage popup bar (F8 / LS) and transient adjustment toast.
+        // Volume tier percentage is shown inline in the native VOLUME widget (e.g. "音量（中） (75%)").
         if open {
             let w = 480.0 * u;
             let h = 118.0 * u;

@@ -10,7 +10,7 @@ use std::{
     cell::{Cell, RefCell},
     sync::{
         Mutex,
-        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
+        atomic::{AtomicU32, Ordering},
     },
 };
 const MEDIA: u32 = 0xf73ec61a;
@@ -72,21 +72,9 @@ struct WrittenText {
 thread_local! {
     static WRITTEN: RefCell<[Option<WrittenText>; 4]> = const { RefCell::new([None, None, None, None]) };
 }
-// Cached lock-free pointers for drawing the native-style Prev/Next prompt directly beneath
-// the game's VOLUME (Y) prompt row without shifting it.
-static VOL_WIDGET: AtomicUsize = AtomicUsize::new(0);
 static VOL_NAME: AtomicU32 = AtomicU32::new(0);
-static VOL_ROOT: AtomicUsize = AtomicUsize::new(0);
-static VOL_RECT_LOGGED: AtomicBool = AtomicBool::new(false);
 thread_local! {
     static VOL_SLOT: Cell<Option<(usize, usize, u32)>> = const { Cell::new(None) };
-}
-
-fn clear_vol_prompt_ptr() {
-    VOL_WIDGET.store(0, Ordering::Relaxed);
-    VOL_NAME.store(0, Ordering::Relaxed);
-    VOL_ROOT.store(0, Ordering::Relaxed);
-    VOL_RECT_LOGGED.store(false, Ordering::Relaxed);
 }
 
 fn strip_ui_tags(s: &str) -> String {
@@ -158,96 +146,6 @@ fn format_volume_with_percent(raw: &[u8], pct: u8) -> Option<Vec<u8>> {
     let base = strip_percent_suffix(body);
     let formatted = format!("{base} ({pct}%){suffix}");
     Some(bounded(formatted.as_bytes()))
-}
-
-fn read_pos(s: &Services, widget: usize) -> Option<(f32, f32)> {
-    let mut b = [0u8; 16];
-    s.bytes(widget + 0x118, &mut b)?;
-    let x = f32::from_le_bytes(b[8..12].try_into().unwrap());
-    let y = f32::from_le_bytes(b[12..16].try_into().unwrap());
-    (x.is_finite() && y.is_finite() && x.abs() < 100_000.0 && y.abs() < 100_000.0).then_some((x, y))
-}
-
-fn read_rect(s: &Services, widget: usize) -> Option<(f32, f32, f32, f32)> {
-    let mut b = [0u8; 16];
-    s.bytes(widget + 0x118, &mut b)?;
-    let f: [f32; 4] = std::array::from_fn(|i| f32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap()));
-    if f.iter().all(|v| v.is_finite() && v.abs() < 100_000.0) && f[0] > 0.0 && f[1] > 0.0 {
-        Some((f[2], f[3], f[0], f[1]))
-    } else {
-        None
-    }
-}
-
-/// Re-reads the live screen-pixel rect `(x, y, w, h)` of the native VOLUME prompt row
-/// for drawing the native-style Prev/Next prompt directly beneath it (Omni station only).
-pub fn volume_prompt_rect(s: &Services, width: f32, height: f32) -> Option<(f32, f32, f32, f32)> {
-    let widget = VOL_WIDGET.load(Ordering::Relaxed);
-    let expected = VOL_NAME.load(Ordering::Relaxed);
-    let root = VOL_ROOT.load(Ordering::Relaxed);
-    if widget == 0 || root == 0 {
-        return None;
-    }
-    let live_name = name(s, widget);
-    let vis = s.u8(widget + 0x155);
-    if live_name != Some(expected) || vis != Some(1) {
-        if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
-            s.log(&format!(
-                "Omni Radio: volume_prompt_rect skipped (name_match={} vis={vis:?})",
-                live_name == Some(expected)
-            ));
-        }
-        return None;
-    }
-    let Some((_, _, rw, rh)) = read_rect(s, root) else {
-        if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
-            s.log("Omni Radio: volume_prompt_rect failed (root rect unavailable)");
-        }
-        return None;
-    };
-    let Some((_, _, w, h)) = read_rect(s, widget) else {
-        if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
-            s.log("Omni Radio: volume_prompt_rect failed (widget rect unavailable)");
-        }
-        return None;
-    };
-    // Walk parent chain to compute absolute position in root coordinates (allowing 0x0 containers).
-    let mut x = 0.0f32;
-    let mut y = 0.0f32;
-    let mut cur = widget;
-    for _ in 0..32 {
-        let Some((cx, cy)) = read_pos(s, cur) else {
-            if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
-                s.log("Omni Radio: volume_prompt_rect failed (parent pos unreadable)");
-            }
-            return None;
-        };
-        x += cx;
-        y += cy;
-        if cur == root {
-            break;
-        }
-        let Some(parent) = s.ptr(cur + 0x70) else {
-            break;
-        };
-        if parent == root {
-            break;
-        }
-        cur = parent;
-    }
-    let out = (
-        (x / rw) * width,
-        (y / rh) * height,
-        (w / rw) * width,
-        (h / rh) * height,
-    );
-    if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
-        s.log(&format!(
-            "Omni Radio: volume_prompt_rect=({:.1},{:.1},{:.1},{:.1}) on {:.0}x{:.0}",
-            out.0, out.1, out.2, out.3, width, height
-        ));
-    }
-    Some(out)
 }
 unsafe extern "C" {
     fn sr_portable_prompt(text: *const u8) -> u32;
@@ -435,7 +333,6 @@ fn bind(
     Some(())
 }
 fn clear_written(s: &Services, context: usize, label: usize) {
-    clear_vol_prompt_ptr();
     let written = WRITTEN.with(|w| std::mem::take(&mut *w.borrow_mut()));
     let vol_name = VOL_NAME.load(Ordering::Relaxed);
     for (slot_idx, entry) in written.into_iter().enumerate() {
@@ -540,16 +437,12 @@ fn refresh(s: &Services, context: usize) -> Option<()> {
         clear_written(s, context, label);
         return Some(());
     }
-    // Only overwrite MEDIA when powered off (where the title puts a generic OFF label)
-    // or when our own label needs to update after switching Player Preset. When powered on,
-    // station_label.rs already supplies the native text object without triggering a relayout.
+    // Ensure MEDIA shows the active Omni station label (e.g. "本地(Lilt)") whenever we are
+    // authoritatively on Omni. If station_label.rs already populated the exact label, no write
+    // occurs; if the title left MEDIA blank/stale/OFF (common with the silent template), bind it.
     let target_media = crate::player::station_display_cbytes();
     let current_media = live(s, context, label, MEDIA).and_then(|w| text(s, w));
-    if !powered
-        || current_media
-            .as_deref()
-            .is_some_and(|cur| ours(cur) && cur != target_media)
-    {
+    if current_media.as_deref() != Some(target_media) {
         bind(s, context, label, label, MEDIA, target_media)?;
     }
     let song = fields[1]?;
@@ -574,8 +467,7 @@ fn refresh(s: &Services, context: usize) -> Option<()> {
         bind(s, context, label, artist, ARTIST, b" \0")?;
     }
     // Locate the native VOLUME (Y) prompt widget (cached index; only rescanned if invalidated),
-    // record its live address for the native-style Prev/Next prompt row, and append " (XX%)"
-    // directly after the native tier text (e.g. "音量（中） (75%)") while Omni is selected.
+    // and append " (XX%)" directly after the native tier text (e.g. "音量（中） (75%)").
     let cached = VOL_SLOT.with(|c| c.get()).filter(|&(ctx, idx, exp)| {
         ctx == context
             && live(s, context, idx, exp)
@@ -610,48 +502,11 @@ fn refresh(s: &Services, context: usize) -> Option<()> {
         found
     };
     if let Some((vol_idx, vol_exp, vol_w)) = vol_found {
-        let prev_w = VOL_WIDGET.swap(vol_w, Ordering::Relaxed);
         VOL_NAME.store(vol_exp, Ordering::Relaxed);
-        VOL_ROOT.store(context + 0x18, Ordering::Relaxed);
-        if prev_w != vol_w {
-            VOL_RECT_LOGGED.store(false, Ordering::Relaxed);
-        }
         if let Some(raw) = text(s, vol_w)
             && let Some(updated) = format_volume_with_percent(&raw, crate::volume::percent())
         {
             let _ = bind(s, context, label, vol_idx, vol_exp, &updated);
-        }
-    } else {
-        clear_vol_prompt_ptr();
-        static VOL_MISS_LOGGED: std::sync::atomic::AtomicBool =
-            std::sync::atomic::AtomicBool::new(false);
-        if !VOL_MISS_LOGGED.swap(true, Ordering::Relaxed) {
-            let mut hints_out = String::new();
-            for index in 0..count {
-                if fields.iter().any(|f| *f == Some(index)) {
-                    continue;
-                }
-                let Some(w) = s.ptr(slots + index * 8) else { continue };
-                if name(s, w).is_none() { continue }
-                if let Some(v) = text(s, w)
-                    && let Some(raw) = v.strip_suffix(&[0])
-                    && let Ok(st) = std::str::from_utf8(raw)
-                {
-                    let plain = strip_ui_tags(st);
-                    if (plain.contains("音量") || plain.to_ascii_lowercase().contains("volume")
-                        || plain.contains('（') && (plain.contains('低') || plain.contains('中') || plain.contains('高')))
-                        && hints_out.len() < 240
-                    {
-                        if !hints_out.is_empty() {
-                            hints_out.push_str(", ");
-                        }
-                        hints_out.push_str(&format!("#{index}='{st}'"));
-                    }
-                }
-            }
-            if !hints_out.is_empty() {
-                s.log(&format!("Omni Radio: volume widget candidates: {hints_out}"));
-            }
         }
     }
     Some(())

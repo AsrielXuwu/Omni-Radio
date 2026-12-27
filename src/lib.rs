@@ -303,23 +303,20 @@ impl NativeMod for OmniRadio {
             on_player_reload,
             0,
         );
-        let prev_id = host
+        let _ = host
             .actions()
             .action("prev-track", "Omni Radio Previous Track")
             .description("Skip to the previous track while the radio wheel is open and Omni Radio is selected.")
             .default_key(KeyChord::key(VK_J))
             .consume(false)
-            .on_trigger(on_prev_track_action, 0)
-            .unwrap_or(0);
-        let next_id = host
+            .on_trigger(on_prev_track_action, 0);
+        let _ = host
             .actions()
             .action("next-track", "Omni Radio Next Track")
             .description("Skip to the next track while the radio wheel is open and Omni Radio is selected.")
             .default_key(KeyChord::key(VK_L))
             .consume(false)
-            .on_trigger(on_next_track_action, 0)
-            .unwrap_or(0);
-        skip::bind_actions(prev_id, next_id);
+            .on_trigger(on_next_track_action, 0);
         if let Some(skip_mode_id) = host.config().register_choice(
             "skip_pad_mode",
             "Skip Buttons (Pad)",
@@ -380,7 +377,7 @@ impl NativeMod for OmniRadio {
         false
     }
 
-    fn on_gamepad(&self, slot: u32, connected: bool, pad: &mut Pad) -> u32 {
+    fn on_gamepad(&self, _slot: u32, connected: bool, pad: &mut Pad) -> u32 {
         if !connected {
             return 0;
         }
@@ -392,7 +389,6 @@ impl NativeMod for OmniRadio {
         }
         let popup_open = volume::popup_open();
         let consumed = volume::on_gamepad(Some(s), pad.buttons, pad.left_x);
-        skip::set_pad_vendor(s.host.input().pad_vendor(slot));
         skip::on_gamepad(
             pad.buttons,
             pad.left_trigger,

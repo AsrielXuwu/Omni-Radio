@@ -362,12 +362,11 @@ pub extern "C" fn draw(o: &Overlay) {
         if HOOK_GATE.load(Ordering::Acquire) == 0 {
             return;
         }
-        let mut vol_prompt_rect: Option<(f32, f32, f32, f32)> = None;
         // Snapshot under a brief lock so layout updates on the script thread never contend
         // with image decoding or draw calls (eliminates carousel flicker).
         let snap = {
             let Ok(art) = ART.try_lock() else {
-                crate::volume::draw_overlay(o, None);
+                crate::volume::draw_overlay(o);
                 return;
             };
             if art.flags & (WHEEL | PAUSED) == WHEEL
@@ -391,10 +390,10 @@ pub extern "C" fn draw(o: &Overlay) {
             }
         };
         if let Some((tile, mut logo, mut cover, revision, mut key, need_cover, bytes)) = snap {
-            let Some((r, c, live_selected)) =
+            let Some((r, c, _live_selected)) =
                 crate::SERVICES.get().and_then(|s| live_tile(s, tile.ptrs))
             else {
-                crate::volume::draw_overlay(o, None);
+                crate::volume::draw_overlay(o);
                 return;
             };
             let mut w = 0;
@@ -426,11 +425,6 @@ pub extern "C" fn draw(o: &Overlay) {
                     });
                     key = if cover { COVER_KEY } else { LOGO_KEY };
                     uploaded = true;
-                }
-                if live_selected && crate::title::IS_SELECTED.load(Ordering::Acquire) {
-                    vol_prompt_rect = crate::SERVICES
-                        .get()
-                        .and_then(|s| crate::metadata::volume_prompt_rect(s, o.width, o.height));
                 }
                 // Expand clip slightly symmetrically if needed so the 5th tile (-2 on the left)
                 // isn't prematurely clipped by viewport left padding; -3 stays off-screen.
@@ -469,7 +463,7 @@ pub extern "C" fn draw(o: &Overlay) {
                 }
             }
         }
-        crate::volume::draw_overlay(o, vol_prompt_rect);
+        crate::volume::draw_overlay(o);
     });
 }
 
