@@ -113,6 +113,7 @@ unsafe extern "C" {
         out: *mut c_char,
         capacity: usize,
     ) -> usize;
+    pub fn spotify_radio_capabilities(runtime: *mut c_void) -> u32;
     pub fn spotify_radio_info(runtime: *mut c_void, info: *mut Info) -> i32;
     pub fn spotify_radio_artwork(
         runtime: *mut c_void,

@@ -41,6 +41,7 @@ struct sr_runtime {
     std::atomic<bool> stop{};
     std::atomic<bool> emergencyMute{true};
     std::atomic<bool> hostPaused{};
+    std::atomic<uint8_t> caps{};
     std::thread worker;
     explicit sr_runtime(radio::AudioConfig c, sr_output out) : config(std::move(c)), output(out) {
         info.size=sizeof info; info.abi=SR_ABI;
@@ -112,6 +113,10 @@ struct sr_runtime {
         info.playing=track.status=="Playing"; info.routed_streams=audio.routed;
         info.captured_frames=audio.captured; info.rendered_frames=audio.rendered;
         info.underruns=audio.underruns; info.overruns=audio.overruns;
+        const uint8_t c = (track.control ? 1u : 0u)
+            | ((track.control && track.previous) ? 2u : 0u)
+            | ((track.control && track.next) ? 4u : 0u);
+        caps.store(c, std::memory_order_relaxed);
     }
     void run() noexcept {
         using namespace radio;
@@ -276,6 +281,9 @@ SR_EXPORT size_t spotify_radio_take_diag(sr_runtime *runtime,char *out,size_t ca
         runtime->pendingDiag.clear();
         return len;
     } catch (...) { return 0; }
+}
+SR_EXPORT uint32_t spotify_radio_capabilities(sr_runtime *runtime) {
+    return runtime ? runtime->caps.load(std::memory_order_relaxed) : 0u;
 }
 SR_EXPORT int32_t spotify_radio_info(sr_runtime *runtime,sr_info *info) {
     if (!runtime || !info || info->size<sizeof(sr_info) || info->abi!=SR_ABI) return -1;

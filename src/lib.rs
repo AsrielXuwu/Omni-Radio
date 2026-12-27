@@ -6,6 +6,7 @@ mod metadata;
 mod player;
 mod radio_volume;
 mod receiver;
+mod skip;
 mod station_label;
 mod title;
 mod volume;
@@ -17,7 +18,7 @@ use pengvin_mod::{
     actions::{KeyChord, PadChord},
     declare_mod,
     hooks::{Memory, Natives},
-    input::{PAD_LEFT_THUMB, Pad, VK_F8},
+    input::{PAD_LEFT_THUMB, Pad, VK_F8, VK_J, VK_L},
     overlay::Overlay,
 };
 use std::{
@@ -188,6 +189,24 @@ unsafe extern "C" fn on_player_reload(_user: usize, _id: u32) {
     });
 }
 
+unsafe extern "C" fn on_prev_track_action(_user: usize, _id: u32) {
+    let _ = std::panic::catch_unwind(|| {
+        let _ = skip::request(skip::CMD_PREV, volume::last_flags(), volume::popup_open());
+    });
+}
+
+unsafe extern "C" fn on_next_track_action(_user: usize, _id: u32) {
+    let _ = std::panic::catch_unwind(|| {
+        let _ = skip::request(skip::CMD_NEXT, volume::last_flags(), volume::popup_open());
+    });
+}
+
+unsafe extern "C" fn on_skip_pad_mode_changed(_user: usize, _id: u32, index: u32) {
+    let _ = std::panic::catch_unwind(|| {
+        skip::set_pad_mode(index);
+    });
+}
+
 struct OmniRadio {
     host: Host,
 }
@@ -284,6 +303,34 @@ impl NativeMod for OmniRadio {
             on_player_reload,
             0,
         );
+        let prev_id = host
+            .actions()
+            .action("prev-track", "Omni Radio Previous Track")
+            .description("Skip to the previous track while the radio wheel is open and Omni Radio is selected.")
+            .default_key(KeyChord::key(VK_J))
+            .consume(false)
+            .on_trigger(on_prev_track_action, 0)
+            .unwrap_or(0);
+        let next_id = host
+            .actions()
+            .action("next-track", "Omni Radio Next Track")
+            .description("Skip to the next track while the radio wheel is open and Omni Radio is selected.")
+            .default_key(KeyChord::key(VK_L))
+            .consume(false)
+            .on_trigger(on_next_track_action, 0)
+            .unwrap_or(0);
+        skip::bind_actions(prev_id, next_id);
+        if let Some(skip_mode_id) = host.config().register_choice(
+            "skip_pad_mode",
+            "Skip Buttons (Pad)",
+            "Choose gamepad buttons for Previous / Next track inside the radio wheel (non-consuming).",
+            &skip::PAD_MODE_LABELS,
+            0,
+            Some(on_skip_pad_mode_changed),
+            0,
+        ) {
+            skip::set_pad_mode(host.config().get_choice(skip_mode_id));
+        }
         Ok(())
     }
 
@@ -333,7 +380,7 @@ impl NativeMod for OmniRadio {
         false
     }
 
-    fn on_gamepad(&self, _slot: u32, connected: bool, pad: &mut Pad) -> u32 {
+    fn on_gamepad(&self, slot: u32, connected: bool, pad: &mut Pad) -> u32 {
         if !connected {
             return 0;
         }
@@ -343,13 +390,22 @@ impl NativeMod for OmniRadio {
         if !s.in_view() {
             return 0;
         }
+        let popup_open = volume::popup_open();
         let consumed = volume::on_gamepad(Some(s), pad.buttons, pad.left_x);
+        skip::set_pad_vendor(s.host.input().pad_vendor(slot));
+        skip::on_gamepad(
+            pad.buttons,
+            pad.left_trigger,
+            pad.right_trigger,
+            volume::last_flags(),
+            popup_open,
+        );
         if let Some(i) = INPUT.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            if volume::popup_open() {
+            if popup_open {
                 i.drain(now(), false);
-                i.pad(0, now());
+                i.pad(0);
             } else {
-                i.pad(pad.buttons, now());
+                i.pad(pad.buttons);
             }
         }
         consumed
@@ -448,11 +504,20 @@ fn run_tick(player: bool) {
     }
     unsafe {
         spotify_radio_publish(c.runtime as *mut _, &state);
+        skip::set_caps(spotify_radio_capabilities(c.runtime as *mut _) as u8);
+        if skip::can_skip(state.flags, volume::popup_open()) {
+            let skip_cmd = skip::take_pending();
+            if skip_cmd != 0 {
+                spotify_radio_command(c.runtime as *mut _, u32::from(skip_cmd));
+            }
+        } else {
+            let _ = skip::take_pending();
+        }
         if state.flags & (SELECTED | POWERED | FOCUSED | PAUSED) == SELECTED | POWERED | FOCUSED
             && !volume::popup_open()
         {
             for command in commands {
-                if command <= 3 && (command > 2 || state.flags & WHEEL != 0) {
+                if command == 3 {
                     spotify_radio_command(c.runtime as *mut _, command);
                 }
             }

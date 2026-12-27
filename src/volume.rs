@@ -29,6 +29,14 @@ const REPEAT_INTERVAL_NS: u64 = 55_000_000;
 const TOAST_DURATION_NS: u64 = 1_400_000_000;
 const STICK_THRESHOLD: f32 = 0.55;
 
+const PREV_ZH_PNG: &[u8] = include_bytes!("../assets/prev_zh.png");
+const NEXT_ZH_PNG: &[u8] = include_bytes!("../assets/next_zh.png");
+const PREV_ZH_KEY: u64 = 0x4f4d4e49_50524556;
+const NEXT_ZH_KEY: u64 = 0x4f4d4e49_4e455854;
+const PREV_ZH_ASPECT: f32 = 136.0 / 47.0;
+const NEXT_ZH_ASPECT: f32 = 136.0 / 47.0;
+static LABELS_LOADED: AtomicBool = AtomicBool::new(false);
+
 const VK_SHIFT: u8 = 0x10;
 const VK_LSHIFT: u8 = 0xA0;
 const VK_RSHIFT: u8 = 0xA1;
@@ -201,6 +209,7 @@ fn sync_config_to_host(s: &Services, pct: u8) {
 
 pub fn reset_on_shutdown() {
     POPUP_OPEN.store(false, Ordering::Relaxed);
+    LABELS_LOADED.store(false, Ordering::Relaxed);
     let to_save = {
         let mut st = lock();
         if st.dirty {
@@ -225,6 +234,10 @@ pub fn gain() -> f32 {
 
 pub fn popup_open() -> bool {
     POPUP_OPEN.load(Ordering::Relaxed)
+}
+
+pub fn last_flags() -> u32 {
+    LAST_FLAGS.load(Ordering::Relaxed)
 }
 
 /// Called by the rebindable PengVIn action callback (`Pause -> Settings -> PengVIn -> Mods`).
@@ -526,6 +539,155 @@ pub fn draw_overlay(o: &Overlay, wheel_tile: Option<(f32, f32, f32, f32)>) {
                     0.96,
                     1,
                 );
+            }
+
+            // 1b. Skip-track hint pill directly beneath the volume pill (matching style & scale).
+            let py2 = py + ph + 4.0 * u;
+            let ph2 = (26.0 * u).max(text_h + 11.0 * u);
+            if py2 + ph2 <= o.height {
+                if !LABELS_LOADED.load(Ordering::Relaxed) {
+                    let (mut iw, mut ih) = (0u32, 0u32);
+                    let ok_p = (o.image_load_memory)(
+                        o.ctx,
+                        PREV_ZH_KEY,
+                        PREV_ZH_PNG.as_ptr(),
+                        PREV_ZH_PNG.len(),
+                        &mut iw,
+                        &mut ih,
+                    ) != 0;
+                    let ok_n = (o.image_load_memory)(
+                        o.ctx,
+                        NEXT_ZH_KEY,
+                        NEXT_ZH_PNG.as_ptr(),
+                        NEXT_ZH_PNG.len(),
+                        &mut iw,
+                        &mut ih,
+                    ) != 0;
+                    if ok_p && ok_n {
+                        LABELS_LOADED.store(true, Ordering::Relaxed);
+                    }
+                }
+                let flags = LAST_FLAGS.load(Ordering::Relaxed);
+                let powered = flags & crate::backend::POWERED != 0;
+                let caps = crate::skip::caps();
+                let can_prev = powered && (caps & (crate::skip::CAP_CONTROL | crate::skip::CAP_PREV) == (crate::skip::CAP_CONTROL | crate::skip::CAP_PREV));
+                let can_next = powered && (caps & (crate::skip::CAP_CONTROL | crate::skip::CAP_NEXT) == (crate::skip::CAP_CONTROL | crate::skip::CAP_NEXT));
+                let (flash_prev, flash_next) = crate::skip::flash_states(t);
+                let (prev_key, next_key) = crate::skip::hint_labels(crate::SERVICES.get().map(|s| s.host), t);
+
+                let hint_scale = 0.72 * ts;
+                let mut pw_k = 0.0f32;
+                let mut ph_k = 0.0f32;
+                (o.measure)(o.ctx, Utf8::new(&prev_key), hint_scale, &mut pw_k, &mut ph_k);
+                let mut nw_k = 0.0f32;
+                let mut nh_k = 0.0f32;
+                (o.measure)(o.ctx, Utf8::new(&next_key), hint_scale, &mut nw_k, &mut nh_k);
+
+                let glyph_h = (ph_k.max(nh_k) * 1.05).max(13.0 * u);
+                let prev_gw = glyph_h * PREV_ZH_ASPECT;
+                let next_gw = glyph_h * NEXT_ZH_ASPECT;
+                let key_gap = 4.0 * u;
+                let sep_pad = 10.0 * u;
+                let pad_h = 11.0 * u;
+                let content_w = pw_k + key_gap + prev_gw + sep_pad * 2.0 + nw_k + key_gap + next_gw;
+                let pw2 = (content_w + pad_h * 2.0).max(pw);
+                let px2 = tx + (tw - pw2) * 0.5;
+                let x_start = px2 + (pw2 - content_w) * 0.5;
+
+                if has_v25 {
+                    let bg = [card_top, card_top, card_bot, card_bot];
+                    (o.rect_gradient)(o.ctx, px2, py2, pw2, ph2, bg.as_ptr());
+                    let bar = [accent_top, accent_top, accent_bot, accent_bot];
+                    (o.rect_gradient)(o.ctx, px2, py2, 3.5 * u, ph2, bar.as_ptr());
+                } else {
+                    (o.rect)(o.ctx, px2, py2, pw2, ph2, 0.07, 0.05, 0.08, 0.90, 4.0 * u);
+                }
+                (o.outline)(o.ctx, px2, py2, pw2, ph2, 1.0, 1.0, 1.0, 0.18, 4.0 * u, 1.0 * u);
+
+                let prev_col = if flash_prev {
+                    accent_top
+                } else {
+                    [1.0, 1.0, 1.0, if can_prev { 0.95 } else { 0.35 }]
+                };
+                let next_col = if flash_next {
+                    accent_top
+                } else {
+                    [1.0, 1.0, 1.0, if can_next { 0.95 } else { 0.35 }]
+                };
+                let glyph_y = py2 + (ph2 - glyph_h) * 0.5;
+
+                (o.text)(
+                    o.ctx,
+                    x_start,
+                    py2 + (ph2 - ph_k) * 0.5,
+                    Utf8::new(&prev_key),
+                    hint_scale,
+                    prev_col[0],
+                    prev_col[1],
+                    prev_col[2],
+                    prev_col[3],
+                    0,
+                );
+                let prev_gx = x_start + pw_k + key_gap;
+                if LABELS_LOADED.load(Ordering::Relaxed) {
+                    (o.image_draw_memory)(
+                        o.ctx,
+                        PREV_ZH_KEY,
+                        prev_gx,
+                        glyph_y,
+                        prev_gw,
+                        glyph_h,
+                        prev_col[0],
+                        prev_col[1],
+                        prev_col[2],
+                        prev_col[3],
+                        0,
+                    );
+                }
+
+                let sep_x = prev_gx + prev_gw + sep_pad;
+                (o.line)(
+                    o.ctx,
+                    sep_x,
+                    py2 + 5.0 * u,
+                    sep_x,
+                    py2 + ph2 - 5.0 * u,
+                    1.0,
+                    1.0,
+                    1.0,
+                    0.26,
+                    1.0 * u,
+                );
+
+                let next_kx = sep_x + sep_pad;
+                (o.text)(
+                    o.ctx,
+                    next_kx,
+                    py2 + (ph2 - nh_k) * 0.5,
+                    Utf8::new(&next_key),
+                    hint_scale,
+                    next_col[0],
+                    next_col[1],
+                    next_col[2],
+                    next_col[3],
+                    0,
+                );
+                let next_gx = next_kx + nw_k + key_gap;
+                if LABELS_LOADED.load(Ordering::Relaxed) {
+                    (o.image_draw_memory)(
+                        o.ctx,
+                        NEXT_ZH_KEY,
+                        next_gx,
+                        glyph_y,
+                        next_gw,
+                        glyph_h,
+                        next_col[0],
+                        next_col[1],
+                        next_col[2],
+                        next_col[3],
+                        0,
+                    );
+                }
             }
         }
 

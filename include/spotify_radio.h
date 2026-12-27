@@ -67,6 +67,7 @@ int32_t spotify_radio_publish(sr_runtime *, const sr_state *);
 int32_t spotify_radio_command(sr_runtime *, uint32_t command);
 int32_t spotify_radio_set_player_config(sr_runtime *, const sr_player_config *);
 size_t spotify_radio_take_diag(sr_runtime *, char *out, size_t capacity);
+uint32_t spotify_radio_capabilities(sr_runtime *);
 int32_t spotify_radio_info(sr_runtime *, sr_info *);
 size_t spotify_radio_artwork(sr_runtime *, uint64_t revision, unsigned char *, size_t capacity);
 void spotify_radio_destroy(sr_runtime *);
