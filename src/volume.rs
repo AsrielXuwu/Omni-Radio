@@ -365,7 +365,7 @@ pub fn sync_native_loudness(
     }
 }
 
-/// Handles keyboard edges in ABI v1.9. Returns `true` to consume the key from the title.
+/// Handles keyboard edges in ABI v1.6+. Returns `true` to consume the key from the title.
 pub fn on_key(s: Option<&Services>, vk: u8, down: bool, _modifiers: u8) -> bool {
     if vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT {
         lock().shift = down;
@@ -393,7 +393,7 @@ pub fn on_key(s: Option<&Services>, vk: u8, down: bool, _modifiers: u8) -> bool 
     }
 }
 
-/// Handles gamepad state in ABI v1.9. Returns consumed button bitmask.
+/// Handles gamepad state in ABI v1.6+. Returns consumed button bitmask.
 pub fn on_gamepad(s: Option<&Services>, buttons: u32, left_x: f32) -> u32 {
     if !POPUP_OPEN.load(Ordering::Relaxed) {
         return 0;

@@ -1,10 +1,10 @@
-# Omni Radio (v0.4.0)
+# Omni Radio (v0.4.1)
 
 [![CI](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml)
 [![Release](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/release.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/releases/latest)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-基于 PengVIn 内置 **Spotify Radio**（作者 Dot，GPL-3.0-or-later）与 **Radio volume** 整合改造的独立 **ABI 1.9** 通用电台模组。通过 **MPRIS (D-Bus) + PipeWire** 将 Linux 上的任意桌面音乐播放器接入 GTA VI 游戏内电台。
+基于 PengVIn 内置 **Spotify Radio**（作者 Dot，GPL-3.0-or-later）与 **Radio volume** 整合改造的独立 **ABI 1.6+**（兼容 `0.3.2` 稳定版 `1.8` 与 `Unstable` `1.9+`）通用电台模组。通过 **MPRIS (D-Bus) + PipeWire** 将 Linux 上的任意桌面音乐播放器接入 GTA VI 游戏内电台。
 
 > 已内置零依赖 SHA-1 / SHA-256 实现，**不再直接依赖 `libcrypto.so.3` / `libcrypto.so.4`**，单一构建包即可兼容主流 Linux 发行版。
 
@@ -27,7 +27,7 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --mods-dir /path/to/PengVIn/mods
 
 # 安装指定版本
-curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.0
+curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.1
 
 # 卸载（保留 .pengvin/ 下的配置与音量数据）
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --uninstall
