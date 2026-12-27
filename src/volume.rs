@@ -535,6 +535,17 @@ pub fn draw_overlay(o: &Overlay, vol_prompt_rect: Option<(f32, f32, f32, f32)>) 
             }
             let row_h = (vh * 0.92).clamp(20.0 * u, 30.0 * u);
             let py = vy + vh + 5.0 * u;
+            if py + row_h > o.height || vx < 0.0 {
+                static SKIP_CLIP_LOGGED: AtomicBool = AtomicBool::new(false);
+                if !SKIP_CLIP_LOGGED.swap(true, Ordering::Relaxed)
+                    && let Some(s) = crate::SERVICES.get()
+                {
+                    s.log(&format!(
+                        "Omni Radio: skip prompt out of bounds vx={vx:.1} py={py:.1} row_h={row_h:.1} screen={:.0}x{:.0}",
+                        o.width, o.height
+                    ));
+                }
+            }
             if py + row_h <= o.height && vx >= 0.0 {
                 let flags = LAST_FLAGS.load(Ordering::Relaxed);
                 let powered = flags & crate::backend::POWERED != 0;

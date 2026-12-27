@@ -5,8 +5,9 @@ use crate::{
     backend::{self, *},
 };
 use pengvin_mod::hooks::Hooks;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub static HOOK_GATE: AtomicU64 = AtomicU64::new(0);
+pub static IS_SELECTED: AtomicBool = AtomicBool::new(false);
 pub const WKTT_KEY: u32 = 0x8aa15692;
 pub const STATION_KEY: u32 = 0x464f4c49; // private Folia label and station identity
 const GET_ENTITY_RADIO_LOUDNESS: u64 = 0x93d7_d93c_9651_8e53;
@@ -510,6 +511,7 @@ impl Title {
     }
     pub fn restore(&self, s: &Services) {
         HOOK_GATE.store(0, Ordering::Release);
+        IS_SELECTED.store(false, Ordering::Release);
         if self.station == 0 {
             return;
         }
@@ -584,6 +586,7 @@ impl Title {
         let index = self.n(s, 1, &[])?[0] as u32;
         let selected = index < (STOCK_COUNT + 1) as u32
             && self.n(s, 2, &[index as u64])?[0] as u32 == STATION_KEY;
+        IS_SELECTED.store(selected, Ordering::Release);
         let retuning = self.n(s, 3, &[])?[0] & 255 != 0;
         let on_foot = self.n(s, 10, &ped)?[0] & 255 != 0;
         let local_on = self.n(s, 11, &[])?[0] & 255 != 0;

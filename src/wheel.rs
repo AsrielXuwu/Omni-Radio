@@ -427,7 +427,7 @@ pub extern "C" fn draw(o: &Overlay) {
                     key = if cover { COVER_KEY } else { LOGO_KEY };
                     uploaded = true;
                 }
-                if live_selected {
+                if live_selected && crate::title::IS_SELECTED.load(Ordering::Acquire) {
                     vol_prompt_rect = crate::SERVICES
                         .get()
                         .and_then(|s| crate::metadata::volume_prompt_rect(s, o.width, o.height));

@@ -10,7 +10,7 @@ use std::{
     cell::{Cell, RefCell},
     sync::{
         Mutex,
-        atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
 };
 const MEDIA: u32 = 0xf73ec61a;
@@ -77,7 +77,7 @@ thread_local! {
 static VOL_WIDGET: AtomicUsize = AtomicUsize::new(0);
 static VOL_NAME: AtomicU32 = AtomicU32::new(0);
 static VOL_ROOT: AtomicUsize = AtomicUsize::new(0);
-static VOL_AT_NS: AtomicU64 = AtomicU64::new(0);
+static VOL_RECT_LOGGED: AtomicBool = AtomicBool::new(false);
 thread_local! {
     static VOL_SLOT: Cell<Option<(usize, usize, u32)>> = const { Cell::new(None) };
 }
@@ -86,7 +86,7 @@ fn clear_vol_prompt_ptr() {
     VOL_WIDGET.store(0, Ordering::Relaxed);
     VOL_NAME.store(0, Ordering::Relaxed);
     VOL_ROOT.store(0, Ordering::Relaxed);
-    VOL_AT_NS.store(0, Ordering::Relaxed);
+    VOL_RECT_LOGGED.store(false, Ordering::Relaxed);
 }
 
 fn strip_ui_tags(s: &str) -> String {
@@ -160,6 +160,14 @@ fn format_volume_with_percent(raw: &[u8], pct: u8) -> Option<Vec<u8>> {
     Some(bounded(formatted.as_bytes()))
 }
 
+fn read_pos(s: &Services, widget: usize) -> Option<(f32, f32)> {
+    let mut b = [0u8; 16];
+    s.bytes(widget + 0x118, &mut b)?;
+    let x = f32::from_le_bytes(b[8..12].try_into().unwrap());
+    let y = f32::from_le_bytes(b[12..16].try_into().unwrap());
+    (x.is_finite() && y.is_finite() && x.abs() < 100_000.0 && y.abs() < 100_000.0).then_some((x, y))
+}
+
 fn read_rect(s: &Services, widget: usize) -> Option<(f32, f32, f32, f32)> {
     let mut b = [0u8; 16];
     s.bytes(widget + 0x118, &mut b)?;
@@ -174,45 +182,72 @@ fn read_rect(s: &Services, widget: usize) -> Option<(f32, f32, f32, f32)> {
 /// Re-reads the live screen-pixel rect `(x, y, w, h)` of the native VOLUME prompt row
 /// for drawing the native-style Prev/Next prompt directly beneath it (Omni station only).
 pub fn volume_prompt_rect(s: &Services, width: f32, height: f32) -> Option<(f32, f32, f32, f32)> {
-    let at = VOL_AT_NS.load(Ordering::Relaxed);
-    if at == 0 || now().saturating_sub(at) > 250_000_000 {
-        return None;
-    }
     let widget = VOL_WIDGET.load(Ordering::Relaxed);
     let expected = VOL_NAME.load(Ordering::Relaxed);
     let root = VOL_ROOT.load(Ordering::Relaxed);
     if widget == 0 || root == 0 {
         return None;
     }
-    if name(s, widget)? != expected || s.u8(widget + 0x155) != Some(1) {
+    let live_name = name(s, widget);
+    let vis = s.u8(widget + 0x155);
+    if live_name != Some(expected) || vis != Some(1) {
+        if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
+            s.log(&format!(
+                "Omni Radio: volume_prompt_rect skipped (name_match={} vis={vis:?})",
+                live_name == Some(expected)
+            ));
+        }
         return None;
     }
-    let (rx, ry, rw, rh) = read_rect(s, root)?;
-    // Walk parent chain to compute absolute position in root coordinates.
+    let Some((_, _, rw, rh)) = read_rect(s, root) else {
+        if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
+            s.log("Omni Radio: volume_prompt_rect failed (root rect unavailable)");
+        }
+        return None;
+    };
+    let Some((_, _, w, h)) = read_rect(s, widget) else {
+        if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
+            s.log("Omni Radio: volume_prompt_rect failed (widget rect unavailable)");
+        }
+        return None;
+    };
+    // Walk parent chain to compute absolute position in root coordinates (allowing 0x0 containers).
     let mut x = 0.0f32;
     let mut y = 0.0f32;
-    let (_, _, w, h) = read_rect(s, widget)?;
     let mut cur = widget;
     for _ in 0..32 {
-        let (cx, cy, _, _) = read_rect(s, cur)?;
+        let Some((cx, cy)) = read_pos(s, cur) else {
+            if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
+                s.log("Omni Radio: volume_prompt_rect failed (parent pos unreadable)");
+            }
+            return None;
+        };
         x += cx;
         y += cy;
         if cur == root {
             break;
         }
-        let parent = s.ptr(cur + 0x70)?;
+        let Some(parent) = s.ptr(cur + 0x70) else {
+            break;
+        };
         if parent == root {
             break;
         }
         cur = parent;
     }
-    let _ = (rx, ry);
-    Some((
+    let out = (
         (x / rw) * width,
         (y / rh) * height,
         (w / rw) * width,
         (h / rh) * height,
-    ))
+    );
+    if !VOL_RECT_LOGGED.swap(true, Ordering::Relaxed) {
+        s.log(&format!(
+            "Omni Radio: volume_prompt_rect=({:.1},{:.1},{:.1},{:.1}) on {:.0}x{:.0}",
+            out.0, out.1, out.2, out.3, width, height
+        ));
+    }
+    Some(out)
 }
 unsafe extern "C" {
     fn sr_portable_prompt(text: *const u8) -> u32;
@@ -336,12 +371,11 @@ fn bounded(value: &[u8]) -> Vec<u8> {
     v.push(0);
     v
 }
-fn owned(s: &Services, context: usize, label: usize) -> bool {
-    crate::wheel::selected(s, context).unwrap_or_else(|| {
-        live(s, context, label, MEDIA)
-            .and_then(|w| text(s, w))
-            .is_some_and(|v| ours(&v))
-    })
+fn owned(s: &Services, context: usize, _label: usize) -> bool {
+    // Require authoritative station index agreement so adjacent stations (A->B / E->D)
+    // can never briefly inherit Omni's label during carousel scroll transitions.
+    crate::title::IS_SELECTED.load(Ordering::Acquire)
+        && crate::wheel::selected(s, context) != Some(false)
 }
 fn bind(
     s: &Services,
@@ -433,8 +467,12 @@ fn clear_written(s: &Services, context: usize, label: usize) {
         } else {
             b" \0"
         };
-        if s.call(0xb84d20, &[entry.widget as u64, value.as_ptr() as u64])
-            .is_some()
+        // Match bind()'s full TEXT -> set -> RAW protocol so native alignment & layout stay intact.
+        let _ = s.call(0x22b8850, &[entry.widget as u64, &TEXT as *const _ as u64]);
+        if live(s, context, entry.index, expected) == Some(entry.widget)
+            && text(s, entry.widget).as_deref() == Some(entry.value.as_slice())
+            && s.call(0xb84d20, &[entry.widget as u64, value.as_ptr() as u64])
+                .is_some()
             && live(s, context, entry.index, expected) == Some(entry.widget)
         {
             let _ = s.call(0x22b8850, &[entry.widget as u64, &RAW as *const _ as u64]);
@@ -502,16 +540,18 @@ fn refresh(s: &Services, context: usize) -> Option<()> {
         clear_written(s, context, label);
         return Some(());
     }
-    // The powered-off wheel uses a generic native label even over our station.
-    // Its original value is restored along with the track fields on detune.
-    bind(
-        s,
-        context,
-        label,
-        label,
-        MEDIA,
-        crate::player::station_display_cbytes(),
-    )?;
+    // Only overwrite MEDIA when powered off (where the title puts a generic OFF label)
+    // or when our own label needs to update after switching Player Preset. When powered on,
+    // station_label.rs already supplies the native text object without triggering a relayout.
+    let target_media = crate::player::station_display_cbytes();
+    let current_media = live(s, context, label, MEDIA).and_then(|w| text(s, w));
+    if !powered
+        || current_media
+            .as_deref()
+            .is_some_and(|cur| ours(cur) && cur != target_media)
+    {
+        bind(s, context, label, label, MEDIA, target_media)?;
+    }
     let song = fields[1]?;
     let mut title = if powered {
         bounded(&info.title)
@@ -570,10 +610,12 @@ fn refresh(s: &Services, context: usize) -> Option<()> {
         found
     };
     if let Some((vol_idx, vol_exp, vol_w)) = vol_found {
-        VOL_WIDGET.store(vol_w, Ordering::Relaxed);
+        let prev_w = VOL_WIDGET.swap(vol_w, Ordering::Relaxed);
         VOL_NAME.store(vol_exp, Ordering::Relaxed);
         VOL_ROOT.store(context + 0x18, Ordering::Relaxed);
-        VOL_AT_NS.store(crate::backend::now(), Ordering::Relaxed);
+        if prev_w != vol_w {
+            VOL_RECT_LOGGED.store(false, Ordering::Relaxed);
+        }
         if let Some(raw) = text(s, vol_w)
             && let Some(updated) = format_volume_with_percent(&raw, crate::volume::percent())
         {
