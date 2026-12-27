@@ -57,7 +57,11 @@ detect_mods_dir() {
         printf '%s\n' "$MODS_DIR"
         return 0
     fi
-    xdg_data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    # Match PengVIn's crates/pengvin-core/src/paths.rs: ignore relative XDG_DATA_HOME.
+    case "${XDG_DATA_HOME:-}" in
+        /*) xdg_data="$XDG_DATA_HOME" ;;
+        *)  xdg_data="$HOME/.local/share" ;;
+    esac
     for candidate in \
         "$xdg_data/PengVIn/mods" \
         "$HOME/.local/share/PengVIn/mods" \
@@ -65,6 +69,17 @@ detect_mods_dir() {
     do
         if [ -d "$candidate" ]; then
             printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    # Fresh PengVIn install where mods/ has not been created yet.
+    for base in \
+        "$xdg_data/PengVIn" \
+        "$HOME/.local/share/PengVIn" \
+        "$HOME/.var/app/io.github.pengvin.PengVIn/data/PengVIn"
+    do
+        if [ -d "$base" ]; then
+            printf '%s\n' "$base/mods"
             return 0
         fi
     done
@@ -154,6 +169,7 @@ if [ ! -f "$TMP_DIR/extract/omni-radio/libomni_radio.so" ]; then
 fi
 
 # Atomic replacement of the mod directory; user config/data under .pengvin/ is untouched.
+mkdir -p "$MODS_DIR"
 STAGING="$MODS_DIR/.omni-radio.staging.$$"
 BACKUP="$MODS_DIR/.omni-radio.backup.$$"
 rm -rf "$STAGING" "$BACKUP"
