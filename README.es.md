@@ -1,0 +1,155 @@
+# Omni Radio (v0.4.1)
+
+[![CI](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml)
+[![Release](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/release.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/releases/latest)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **Español** · [Русский](README.ru.md)
+
+Un mod nativo de Linux para **PengVIn** (**ABI 1.6+**, compatible con `0.3.2` Stable `1.8` y Unstable `1.9+`) que enruta cualquier reproductor de música de escritorio compatible con **MPRIS (D-Bus) + PipeWire** hacia la rueda de radio dentro del juego. Adaptado de los mods integrados de PengVIn **Spotify Radio** (por Dot, GPL-3.0-or-later) y **Radio volume**.
+
+> Incluye una implementación integrada y sin dependencias de SHA-1 / SHA-256, **eliminando la dependencia directa de `libcrypto.so.3` / `libcrypto.so.4`**, de modo que un único paquete funciona en las principales distribuciones de Linux.
+>
+> Espejo: [`git.gtahub.st/asrielxuwu/Omni-Radio`](https://git.gtahub.st/asrielxuwu/Omni-Radio) (sincronizado automáticamente desde GitHub mediante GitHub Actions al subir a `main` o crear nuevas etiquetas `v*`).
+
+---
+
+## Instalación rápida
+
+### Opción 1: Instalador en una línea (Recomendado)
+
+Detecta automáticamente tu carpeta `mods` de PengVIn, verifica la suma SHA-256, comprueba las librerías necesarias y conserva tu configuración y volumen guardados:
+
+```bash
+curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh
+```
+
+Opciones útiles:
+
+```bash
+# Especificar una carpeta mods personalizada de PengVIn
+curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --mods-dir /path/to/PengVIn/mods
+
+# Instalar una versión específica
+curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.1
+
+# Desinstalar (conserva los datos de configuración y volumen en .pengvin/)
+curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --uninstall
+```
+
+### Opción 2: Descarga manual
+
+1. Descarga `omni-radio-linux-x64.tar.gz` desde [GitHub Releases](https://github.com/AsrielXuwu/Omni-Radio/releases/latest) (o desde el [espejo en gtahub](https://git.gtahub.st/asrielxuwu/Omni-Radio/releases)).
+2. Extráelo en la carpeta `mods` de PengVIn (normalmente `~/.local/share/PengVIn/mods/`) con esta estructura:
+   ```text
+   ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
+   ~/.local/share/PengVIn/mods/omni-radio/mod.toml
+   ~/.local/share/PengVIn/mods/omni-radio/icon.svg
+   ```
+3. Abre **PengVIn Launcher → Mods**, activa **`Omni Radio`** y mantén desactivados los mods integrados **`Radio volume`** y **`Spotify Radio`**.
+
+### Opción 3: Compilar desde el código fuente
+
+Dependencias: `dbus`, `pipewire`, `curl`, `pkg-config`, compilador C++20 y Rust (fijado en `1.100.1` en `rust-toolchain.toml`):
+
+```bash
+# Arch / CachyOS
+sudo pacman -S --needed base-devel pkgconf dbus pipewire curl rust
+
+# Ubuntu 24.04+ / Debian 13+
+sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev libcurl4-openssl-dev
+
+# Probar y compilar
+cargo test --locked
+cargo build --release --locked
+
+# Instalar
+install -Dm755 target/release/libomni_radio.so ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
+install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/omni-radio/
+```
+
+---
+
+## Compatibilidad con distribuciones Linux
+
+Los binarios publicados se compilan en `ubuntu-24.04` (PipeWire 1.0, glibc 2.39). Las dependencias dinámicas directas se limitan a `libdbus-1.so.3`, `libpipewire-0.3.so.0`, `libcurl.so.4`, `libstdc++.so.6`, `libgcc_s.so.1`, `libm.so.6` y `libc.so.6`:
+
+| Distribución | Estado | Notas |
+| --- | --- | --- |
+| Arch / CachyOS / EndeavourOS / Manjaro | ✅ Compatible | No requiere `openssl-3` (sin dependencia directa de `libcrypto`) |
+| Ubuntu 24.04 / 26.04 / 26.10 | ✅ Compatible | Funciona directamente |
+| Debian 13+ | ✅ Compatible | Funciona directamente |
+| Fedora 40+ / Bazzite / Nobara | ✅ Compatible | Funciona directamente |
+| SteamOS 3.7+ | ✅ Compatible | Compatible con glibc 2.39+ |
+| Ubuntu 22.04 / Debian 12 | ⚠️ Compilar desde fuente | glibc anterior a 2.39 |
+
+---
+
+## Reproductores compatibles y preajustes
+
+Cambia de preajuste en vivo desde **`Pausa → Ajustes → PengVIn → Mods → Omni Radio → Player Preset`**. El nombre de la emisora en la rueda de radio se actualiza dinámicamente:
+
+| `Player Preset` | Etiqueta en juego | Descripción |
+| --- | --- | --- |
+| `Folia` *(predeterminado)* | `本地(Folia)` | `chthollyphile/folia-major` (todas las fuentes integradas: QQ Music, Apple Music, Kugou, Bodian, YouTube Music, Spotify, fnMusic, LX) |
+| `YAQMC` | `本地(YAQMC)` | `YAQMC/YAQMC` cliente de terceros para QQ Music (MPRIS 2.2 nativo) |
+| `Quaver Music` | `本地(Quaver Music)` | `Team-Quaver/quaver-music` |
+| `Lilt` | `本地(Lilt)` | `Amamiya23/Lilt` |
+| `Auto (Exclude Browsers)` | `本地(Auto No Web)` | Detecta cualquier reproductor MPRIS excluyendo navegadores (Chrome/Firefox/Edge, etc.; conserva apps de música en Electron) |
+| `Auto (All MPRIS)` | `本地(Auto ALL)` | Detecta cualquier reproductor MPRIS, incluidos navegadores |
+| `Custom (player.conf)` | `本地(Custom)` | Carga reglas personalizadas desde `player.conf` |
+
+---
+
+## Configuración personalizada (`player.conf`)
+
+En el primer inicio se crea una plantilla en `<mods>/.pengvin/data/omni-radio/player.conf` (no se sobrescribe si ya existe). Tras editarla, pulsa **`Reload Player Config`** en los ajustes del mod para recargar en caliente sin reiniciar:
+
+```ini
+mode = exact
+label = Custom
+mpris_names = folia,folia-major
+mpris_identities = folia,folia-major
+audio_names = folia,folia-major
+audio_binaries = folia,folia-major
+match_by_pid_only = true
+exclude_browsers = true
+priority =
+artwork_hosts =
+allow_any_https_artwork = false
+```
+
+- **Encontrar nombres:** ejecuta `playerctl -l` para ver los servicios MPRIS. Si no hay coincidencia, revisa `<mods>/.pengvin/logs/omni-radio.log`, donde se registran los servicios MPRIS detectados y los flujos de PipeWire del mismo PID.
+- **`match_by_pid_only`:** si un reproductor reporta un nombre genérico en PipeWire (`Chromium`, `electron`, `ALSA plug-in`), ponlo en `true` para coincidir de forma segura dentro del mismo árbol de PID / sandbox Flatpak.
+- **`artwork_hosts`:** `file://` y los CDN HTTPS habituales (QQ, NetEase, Apple, Kugou, Kuwo, Spotify) ya están incluidos. Añade dominios separados por comas o activa `allow_any_https_artwork = true` (mantiene bloqueo de redirecciones, límite de 4 MiB y validación PNG/JPEG/WEBP).
+
+---
+
+## Características principales
+
+- **UI integrada de `Radio volume`:** incluye la fila nativa `VOLUME` y la curva de volumen tanto en vehículos como con auriculares (no necesitas activar el mod integrado `Radio volume`). Al sintonizar Omni Radio muestra el porcentaje junto al nivel nativo (p. ej. `音量（中） (75%)`) y lo restaura al cambiar de emisora.
+- **Sincronización por entidad:** mantiene una línea base independiente por entidad (`ped` / cada vehículo) y solo sincroniza cambios de nivel (`Y`) con la rueda abierta, Omni Radio seleccionado y sin pausa — **entrar o cambiar de vehículo ya no sube el volumen al 100%**.
+- **Volumen fino DSP independiente (0%–100%):** afecta únicamente a Omni Radio sin tocar las emisoras nativas ni el control de volumen del reproductor. Se guarda en `<mods>/.pengvin/data/omni-radio/volume.txt` y se sincroniza con **`Omni Radio Volume (%)`**.
+- **Metadatos y carátulas:** soporta UTF-8 (incluido CJK), portadas locales (`file:///tmp/...`) y HTTPS. Conserva la carátula al navegar por emisoras adyacentes y relee las coordenadas al dibujar para reducir parpadeos.
+- **Reproducción en segundo plano:** conserva la coordinación original de reproducción/pausa de `Spotify Radio` (`backend/controller.h` sin modificar).
+
+---
+
+## Controles
+
+| Acción | Teclado | Mando | Cuándo está activo |
+| --- | --- | --- | --- |
+| Cambiar nivel nativo Bajo/Medio/Alto | `G` | `Y` | Con la rueda de radio abierta |
+| Abrir / cerrar panel de volumen fino | **`F8`** *(configurable)* | **`LS`** *(configurable)* | Con la rueda abierta y Omni Radio seleccionado (no bloquea botones durante el juego normal) |
+| Ajustar volumen fino | `← / →` (`±1%`), `Shift` (`±5%`) | Cruceta `← / →` o stick izquierdo | Con el panel de volumen abierto |
+| Confirmar y cerrar panel | `Enter` / `Esc` / tecla asignada | `A` / `B` / botón asignado | Con el panel de volumen abierto |
+| Pista anterior / siguiente | **`J` / `L`** *(configurable)* | **`X` / `B`** *(predeterminado; cambiable a `LT/RT`, `UP/DN`, personalizado o desactivado en `Skip Buttons (Pad)`)* | Con la rueda abierta, Omni Radio seleccionado, encendido y panel cerrado |
+
+---
+
+## Notas y créditos
+
+- Mantén desactivados **`Radio volume`** y **`Spotify Radio`** para evitar doble ganancia o emisoras duplicadas; comprueba posibles conflictos con otros mods de radio (YTMusic Radio, Custom Radio, Plaza Radio, etc.).
+- El atajo predeterminado `F8` (reasignable) coincide con ViceDrive, Uno com Escada, FasterMP, Skyline, Webshooters, Friendzone, Menu Mouse y SE Speedometer.
+- Con reproductores basados en Electron (`folia-major`, `YAQMC`, `Quaver Music`), minimizar la ventana a la bandeja reduce el uso de CPU y GPU.
+- Adaptado de **Spotify Radio** (por Dot) y **Radio volume** de PengVIn. Licencia [GPL-3.0-or-later](LICENSE).

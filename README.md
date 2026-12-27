@@ -4,49 +4,53 @@
 [![Release](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/release.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/releases/latest)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-基于 PengVIn 内置 **Spotify Radio**（作者 Dot，GPL-3.0-or-later）与 **Radio volume** 整合改造的独立 **ABI 1.6+**（兼容 `0.3.2` 稳定版 `1.8` 与 `Unstable` `1.9+`）通用电台模组。通过 **MPRIS (D-Bus) + PipeWire** 将 Linux 上的任意桌面音乐播放器接入 GTA VI 游戏内电台。
+**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Español](README.es.md) · [Русский](README.ru.md)
 
-> 已内置零依赖 SHA-1 / SHA-256 实现，**不再直接依赖 `libcrypto.so.3` / `libcrypto.so.4`**，单一构建包即可兼容主流 Linux 发行版。
+A universal **ABI 1.6+** native Linux **PengVIn** mod (compatible with `0.3.2` Stable `1.8` and Unstable `1.9+`) that routes any desktop music player supporting **MPRIS (D-Bus) + PipeWire** into the in-game radio wheel. Adapted from PengVIn's built-in **Spotify Radio** (by Dot, GPL-3.0-or-later) and **Radio volume**.
+
+> Ships a dependency-free built-in SHA-1 / SHA-256 implementation with **no direct `libcrypto.so.3` / `libcrypto.so.4` dependency**, so a single release archive works across mainstream Linux distributions.
+>
+> Mirror: [`git.gtahub.st/asrielxuwu/Omni-Radio`](https://git.gtahub.st/asrielxuwu/Omni-Radio) (automatically mirrored from GitHub on pushes to `main` and new `v*` release tags).
 
 ---
 
-## 快速安装
+## Quick Install
 
-### 方式一：一键安装（推荐）
+### Option 1: One-Line Installer (Recommended)
 
-自动检测 PengVIn 的 `mods` 目录、校验 SHA-256、检查运行库，并保留已有用户配置与音量数据：
+Auto-detects your PengVIn `mods` directory, verifies the SHA-256 checksum, checks required runtime libraries, and preserves existing user configuration and volume data:
 
 ```bash
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh
 ```
 
-常用参数：
+Useful flags:
 
 ```bash
-# 指定自定义 PengVIn mods 目录
+# Specify a custom PengVIn mods directory
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --mods-dir /path/to/PengVIn/mods
 
-# 安装指定版本
+# Install a specific release tag
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.1
 
-# 卸载（保留 .pengvin/ 下的配置与音量数据）
+# Uninstall (keeps config and volume data under .pengvin/)
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --uninstall
 ```
 
-### 方式二：手动下载
+### Option 2: Manual Download
 
-1. 前往 [Releases](https://github.com/AsrielXuwu/Omni-Radio/releases/latest) 下载 `omni-radio-linux-x64.tar.gz`。
-2. 解压到 PengVIn 的 `mods` 目录（通常为 `~/.local/share/PengVIn/mods/`），确保路径为：
+1. Download `omni-radio-linux-x64.tar.gz` from [GitHub Releases](https://github.com/AsrielXuwu/Omni-Radio/releases/latest) (or the [gtahub mirror](https://git.gtahub.st/asrielxuwu/Omni-Radio/releases)).
+2. Extract it into your PengVIn `mods` directory (typically `~/.local/share/PengVIn/mods/`) so the layout is:
    ```text
    ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
    ~/.local/share/PengVIn/mods/omni-radio/mod.toml
    ~/.local/share/PengVIn/mods/omni-radio/icon.svg
    ```
-3. 在 **PengVIn 启动器 → Mods** 中启用 **`Omni Radio`**，并保持内置 **`Radio volume`** 和 **`Spotify Radio`** 关闭。
+3. Open **PengVIn Launcher → Mods**, enable **`Omni Radio`**, and keep built-in **`Radio volume`** and **`Spotify Radio`** disabled.
 
-### 方式三：从源码编译
+### Option 3: Build from Source
 
-运行/编译依赖：`dbus`、`pipewire`、`curl`（及 `pkg-config`、C++20 编译器、Rust `>= 1.100`）：
+Dependencies: `dbus`, `pipewire`, `curl`, `pkg-config`, a C++20 compiler, and Rust (pinned to `1.100.1` via `rust-toolchain.toml`):
 
 ```bash
 # Arch / CachyOS
@@ -55,51 +59,51 @@ sudo pacman -S --needed base-devel pkgconf dbus pipewire curl rust
 # Ubuntu 24.04+ / Debian 13+
 sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev libcurl4-openssl-dev
 
-# 编译并测试
+# Test and build
 cargo test --locked
 cargo build --release --locked
 
-# 安装
+# Install
 install -Dm755 target/release/libomni_radio.so ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
 install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/omni-radio/
 ```
 
 ---
 
-## Linux 发行版兼容性
+## Linux Distribution Compatibility
 
-发布包在 `ubuntu-24.04`（PipeWire 1.0，glibc 2.39）构建，直接动态依赖仅包含 `libdbus-1.so.3`、`libpipewire-0.3.so.0`、`libcurl.so.4`、`libstdc++.so.6`、`libgcc_s.so.1`、`libm.so.6`、`libc.so.6`：
+Release binaries are built on `ubuntu-24.04` (PipeWire 1.0, glibc 2.39). Direct shared library dependencies are limited to `libdbus-1.so.3`, `libpipewire-0.3.so.0`, `libcurl.so.4`, `libstdc++.so.6`, `libgcc_s.so.1`, `libm.so.6`, and `libc.so.6`:
 
-| 发行版 | 状态 | 说明 |
+| Distribution | Status | Notes |
 | --- | --- | --- |
-| Arch / CachyOS / EndeavourOS / Manjaro | ✅ 支持 | 无需 `openssl-3` 兼容包（已移除 `libcrypto` 直接依赖） |
-| Ubuntu 24.04 / 26.04 / 26.10 | ✅ 支持 | 原生支持 |
-| Debian 13+ | ✅ 支持 | 原生支持 |
-| Fedora 40+ / Bazzite / Nobara | ✅ 支持 | 原生支持 |
-| SteamOS 3.7+ | ✅ 支持 | glibc 满足即可开箱即用 |
-| Ubuntu 22.04 / Debian 12 | ⚠️ 建议源码编译 | glibc 低于 2.39 |
+| Arch / CachyOS / EndeavourOS / Manjaro | ✅ Supported | No `openssl-3` compat package needed (no direct `libcrypto` dep) |
+| Ubuntu 24.04 / 26.04 / 26.10 | ✅ Supported | Works out of the box |
+| Debian 13+ | ✅ Supported | Works out of the box |
+| Fedora 40+ / Bazzite / Nobara | ✅ Supported | Works out of the box |
+| SteamOS 3.7+ | ✅ Supported | Works out of the box on compatible glibc |
+| Ubuntu 22.04 / Debian 12 | ⚠️ Build from source | glibc older than 2.39 |
 
 ---
 
-## 支持播放器与预设
+## Supported Players & Presets
 
-在 **`暂停 → 设置 → PengVIn → Mods → Omni Radio → Player Preset`** 中直接切换，游戏内电台轮盘名称会动态更新：
+Switch presets live under **`Pause → Settings → PengVIn → Mods → Omni Radio → Player Preset`**. The radio wheel station label updates dynamically:
 
-| `Player Preset` 选项 | 游戏内电台名称 | 说明 |
+| `Player Preset` | In-Game Station Label | Description |
 | --- | --- | --- |
-| `Folia` *(默认)* | `本地(Folia)` | `chthollyphile/folia-major`（支持全部内置音源：QQ 音乐、Apple Music、酷狗、波点、YouTube Music、Spotify、飞牛音乐、LX 音源） |
-| `YAQMC` | `本地(YAQMC)` | `YAQMC/YAQMC` 第三方 QQ 音乐客户端（原生 MPRIS 2.2） |
+| `Folia` *(default)* | `本地(Folia)` | `chthollyphile/folia-major` (supports all built-in sources: QQ Music, Apple Music, Kugou, Bodian, YouTube Music, Spotify, fnMusic, LX sources) |
+| `YAQMC` | `本地(YAQMC)` | `YAQMC/YAQMC` third-party QQ Music client (native MPRIS 2.2) |
 | `Quaver Music` | `本地(Quaver Music)` | `Team-Quaver/quaver-music` |
 | `Lilt` | `本地(Lilt)` | `Amamiya23/Lilt` |
-| `Auto (Exclude Browsers)` | `本地(Auto No Web)` | 自动捕获任意 MPRIS 播放器；排除 Chrome/Firefox/Edge 等浏览器（保留 `Identity` 为音乐应用的 Electron 播放器） |
-| `Auto (All MPRIS)` | `本地(Auto ALL)` | 不排除浏览器，捕获任意 MPRIS 播放器 |
-| `Custom (player.conf)` | `本地(Custom)` | 读取自定义配置文件，支持任意支持 MPRIS 的播放器 |
+| `Auto (Exclude Browsers)` | `本地(Auto No Web)` | Automatically captures any MPRIS player while excluding browsers (Chrome/Firefox/Edge, etc.; keeps Electron music apps identified as music players) |
+| `Auto (All MPRIS)` | `本地(Auto ALL)` | Captures any MPRIS player, including browsers |
+| `Custom (player.conf)` | `本地(Custom)` | Reads custom routing rules from `player.conf` |
 
 ---
 
-## 自定义播放器配置（`player.conf`）
+## Custom Player Routing (`player.conf`)
 
-首次启动会自动生成模板：`<mods>/.pengvin/data/omni-radio/player.conf`（已存在则不会覆盖）。编辑保存后无需重启游戏，点击模组菜单里的 **`Reload Player Config`** 即可热重载并安全重新挂载音频路由。
+A template is generated on first launch at `<mods>/.pengvin/data/omni-radio/player.conf` (never overwritten if it already exists). After editing, click **`Reload Player Config`** in the mod settings menu to hot-reload and safely re-attach the audio route without restarting:
 
 ```ini
 mode = exact
@@ -115,36 +119,37 @@ artwork_hosts =
 allow_any_https_artwork = false
 ```
 
-- **查包名技巧**：运行 `playerctl -l` 查看 MPRIS 服务名；或未匹配时直接查看 `<mods>/.pengvin/logs/omni-radio.log`，模组会自动打印一次当前检测到的 MPRIS 列表与同 PID 的 PipeWire 流信息。
-- **`match_by_pid_only`**：当目标播放器在 PipeWire 上报通用名（如 `Chromium` / `electron` / `ALSA plug-in`）时，设为 `true` 即可在严格 PID 进程树 / 同 Flatpak 沙盒边界内安全接管。
-- **`artwork_hosts`**：默认已内置 `file://` 及 QQ、网易云、Apple、酷狗、酷我、Spotify 常见 HTTPS 域名；如需其他域名可逗号分隔追加，或设 `allow_any_https_artwork = true`（仍保留禁重定向、4 MiB 大小上限与 PNG/JPEG/WEBP 格式校验）。
+- **Finding player names:** run `playerctl -l` to list MPRIS bus names. When no player matches, check `<mods>/.pengvin/logs/omni-radio.log`, which logs detected MPRIS services and same-PID PipeWire streams once per mismatch.
+- **`match_by_pid_only`:** when a player reports a generic PipeWire name (such as `Chromium`, `electron`, or `ALSA plug-in`), set this to `true` to match safely within the same PID tree / Flatpak sandbox boundary.
+- **`artwork_hosts`:** `file://` and common HTTPS CDNs (QQ, NetEase, Apple, Kugou, Kuwo, Spotify) are built in. Append extra comma-separated domains as needed, or set `allow_any_https_artwork = true` (redirects disabled, 4 MiB cap, PNG/JPEG/WEBP validation still enforced).
 
 ---
 
-## 核心特性
+## Key Features
 
-- **单模组完整集成 `Radio volume`**：内置车机与耳机电台轮盘原生 `VOLUME` 行及响度曲线（无需另开内置 `Radio volume` 模组），选中本电台时直接在原生档位文字后显示百分比（如 **`音量（中） (75%)`**），切走后自动还原。
-- **实体隔离的音量同步**：按实体句柄（`ped` / 各载具）隔离原生响度基线，且仅在打开电台轮盘、选中本电台且未暂停时同步 `Y` 档位变化——**刚进入载具或换车不再误跳到 100%**。
-- **独立精细音量（0%–100%）**：纯模组内 DSP 增益，仅影响 Omni Radio，不改动游戏原生电台或播放器自身滑块；数据自动保存到 `<mods>/.pengvin/data/omni-radio/volume.txt`，并与 **`Omni Radio Volume (%)`** 设置滑块同步。
-- **歌名与封面**：支持中文 UTF-8 标题与歌手、本地临时封面（`file:///tmp/...`）及 HTTPS 封面；左右切换其他电台时保留当前歌曲封面，合成绘制时实时重读轮盘坐标以减少滞后与闪烁。
-- **后台播放**：保留原版 `Spotify Radio` 的后台播放/暂停协调逻辑（`backend/controller.h` 未改动）。
+- **Integrated `Radio volume` wheel UI:** includes the native `VOLUME` row and loudness curve for both vehicles and headphones (no need to enable the separate built-in `Radio volume` mod). While tuned to Omni Radio, the fine percentage is displayed inline right after the native tier label (e.g., `音量（中） (75%)`) and restored when switching away.
+- **Entity-scoped volume sync:** tracks native loudness baselines per entity handle (`ped` / each vehicle) and only syncs `Y` tier changes while the radio wheel is open, Omni Radio is selected, and the title is not paused — **entering or switching vehicles no longer resets volume to 100%**.
+- **Independent fine DSP volume (0%–100%):** applied strictly inside the mod's DSP path, affecting only Omni Radio without touching native radio stations or the desktop player's own volume slider. Persisted to `<mods>/.pengvin/data/omni-radio/volume.txt` and synced with the **`Omni Radio Volume (%)`** slider.
+- **Track metadata & cover art:** supports UTF-8 titles/artists (including CJK), local temporary artwork (`file:///tmp/...`), and HTTPS artwork. Preserves the current cover art when browsing adjacent stations and re-reads wheel coordinates at draw time to minimize lag and flicker.
+- **Background playback coordination:** keeps the original `Spotify Radio` play/pause coordination logic (`backend/controller.h` unchanged).
 
 ---
 
-## 按键说明
+## Controls
 
-| 操作 | 键盘 | 手柄 | 生效条件 |
+| Action | Keyboard | Controller | Active When |
 | --- | --- | --- | --- |
-| 切换原生低/中/高档位 | `G` | `Y` | 打开电台轮盘时 |
-| 呼出 / 关闭精细音量面板 | **`F8`** *(可自定义)* | **`LS`（左摇杆按压）** *(可自定义)* | 打开电台轮盘且选中本电台时开启（不占用平时游玩按键） |
-| 精细调节音量 | `← / →`（`±1%`），`Shift`（`±5%`） | 十字键 `← / →` 或左摇杆左右 | 精细音量面板打开时 |
-| 确认并关闭面板 | `Enter` / `Esc` / 再按快捷键 | `A` / `B` / 再按快捷键 | 精细音量面板打开时 |
-| 上一首 / 下一首 | **`J` / `L`** *(可自定义)* | **`X` / `B`** *(默认，可在 `Skip Buttons (Pad)` 切换 `LT/RT`、`UP/DN`、自定义或关闭)* | 打开电台轮盘且选中本电台、开启且未打开音量面板时 |
+| Cycle native Low / Medium / High tier | `G` | `Y` | Radio wheel is open |
+| Toggle fine-volume popup | **`F8`** *(rebindable)* | **`LS`** *(rebindable)* | Radio wheel is open and Omni Radio is selected (does not consume gameplay inputs outside the wheel) |
+| Adjust fine volume | `← / →` (`±1%`), `Shift` (`±5%`) | D-Pad `← / →` or Left Stick | Fine-volume popup is open |
+| Confirm & close popup | `Enter` / `Esc` / toggle key | `A` / `B` / toggle button | Fine-volume popup is open |
+| Previous / Next track | **`J` / `L`** *(rebindable)* | **`X` / `B`** *(default; switchable to `LT/RT`, `UP/DN`, custom binding, or disabled via `Skip Buttons (Pad)`)* | Radio wheel is open, Omni Radio is selected, powered on, and popup is closed |
 
 ---
 
-## 使用提示 & 致谢
+## Notes & Credits
 
-- 请保持内置 **`Radio volume`** 和 **`Spotify Radio`** 关闭，避免原生电台双重增益或重复电台。
-- 游玩 Electron 类播放器（如 `folia-major`、`YAQMC`、`Quaver Music`）时，建议最小化到系统托盘以降低 UI 与 GPU 占用。
-- 基于 PengVIn 内置 **Spotify Radio**（作者 Dot）与 **Radio volume** 改造，遵循 [GPL-3.0-or-later](LICENSE) 许可证。
+- Keep built-in **`Radio volume`** and **`Spotify Radio`** disabled to avoid duplicate gain or stations. Check for conflicts if you use other radio mods (such as YTMusic Radio, Custom Radio, or Plaza Radio).
+- Default `F8` hotkey (rebindable) overlaps with ViceDrive, Uno com Escada, FasterMP, Skyline, Webshooters, Friendzone, Menu Mouse, and SE Speedometer.
+- For Electron-based players (`folia-major`, `YAQMC`, `Quaver Music`), minimizing the player window to the system tray helps reduce CPU/GPU overhead while playing.
+- Adapted from PengVIn's built-in **Spotify Radio** (by Dot) and **Radio volume**. Licensed under [GPL-3.0-or-later](LICENSE).
