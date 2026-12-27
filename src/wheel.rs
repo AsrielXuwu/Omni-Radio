@@ -161,11 +161,10 @@ fn visible(s: &Services, mut w: usize, root: usize) -> bool {
     }
     false
 }
-fn pick_empty_tile(s: &Services, r: &Registry, list: usize, clip: Rect, scroll: Rect) -> Option<(usize, usize, Rect, usize)> {
+fn pick_empty_tile(s: &Services, r: &Registry, list: usize, clip: Rect, scroll: Rect) -> Option<(usize, usize, bool)> {
     let clip_center = clip.x + clip.w * 0.5;
     let root_addr = r.context + 0x18;
-    let mut best: Option<(usize, usize, Rect, bool, f32)> = None;
-    let mut count = 0usize;
+    let mut best: Option<(usize, usize, bool, f32)> = None;
     for index in &r.images {
         let Some(w) = widget(s, r, *index, IMAGE, 0xfdfa48e7) else {
             continue;
@@ -186,16 +185,15 @@ fn pick_empty_tile(s: &Services, r: &Registry, list: usize, clip: Rect, scroll: 
         rect.y += scroll.y - clip.y;
         let vis = visible(s, w, root_addr);
         let dist = (rect.x + rect.w * 0.5 - clip_center).abs();
-        count += 1;
         let replace = match best {
             None => true,
-            Some((_, _, _, best_vis, best_dist)) => (vis && !best_vis) || (vis == best_vis && dist < best_dist),
+            Some((_, _, best_vis, best_dist)) => (vis && !best_vis) || (vis == best_vis && dist < best_dist),
         };
         if replace {
-            best = Some((w, content, rect, vis, dist));
+            best = Some((w, content, vis, dist));
         }
     }
-    best.map(|(w, content, rect, _, _)| (w, content, rect, count))
+    best.map(|(w, content, vis, _)| (w, content, vis))
 }
 fn tile(s: &Services, r: &Registry) -> Option<Tile> {
     let list = widget(s, r, r.list, LIST, 0x01d5b133)?;
@@ -209,25 +207,12 @@ fn tile(s: &Services, r: &Registry) -> Option<Tile> {
     }
     let clip = Rect::read(s, viewport)?;
     let scroll = Rect::read(s, list)?;
-    let (image, content, rect, empty_count) = pick_empty_tile(s, r, list, clip, scroll)?;
+    let (image, content, vis) = pick_empty_tile(s, r, list, clip, scroll)?;
     let root_addr = r.context + 0x18;
+    let mut rect = Rect::read(s, content)?;
+    rect.x += scroll.x - clip.x;
+    rect.y += scroll.y - clip.y;
     let selected = (rect.x + rect.w * 0.5 - (clip.x + clip.w * 0.5)).abs() < 2.;
-    let vis = visible(s, image, root_addr);
-    // One-shot diagnostic if our tile unexpectedly turns hidden inside the carousel.
-    static LAST_HIDDEN_LOG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if !vis && rect.x + rect.w > clip.x && rect.x < clip.x + clip.w {
-        if !LAST_HIDDEN_LOG.swap(true, Ordering::Relaxed) {
-            s.log(&format!(
-                "Omni Radio: cover tile hidden inside viewport (empty_count={empty_count} rect={:.1}..{:.1} clip={:.1}..{:.1})",
-                rect.x,
-                rect.x + rect.w,
-                clip.x,
-                clip.x + clip.w
-            ));
-        }
-    } else if vis {
-        LAST_HIDDEN_LOG.store(false, Ordering::Relaxed);
-    }
     Some(Tile {
         selected,
         visible: vis,
