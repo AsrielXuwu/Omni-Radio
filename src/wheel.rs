@@ -161,6 +161,42 @@ fn visible(s: &Services, mut w: usize, root: usize) -> bool {
     }
     false
 }
+fn pick_empty_tile(s: &Services, r: &Registry, list: usize, clip: Rect, scroll: Rect) -> Option<(usize, usize, Rect, usize)> {
+    let clip_center = clip.x + clip.w * 0.5;
+    let root_addr = r.context + 0x18;
+    let mut best: Option<(usize, usize, Rect, bool, f32)> = None;
+    let mut count = 0usize;
+    for index in &r.images {
+        let Some(w) = widget(s, r, *index, IMAGE, 0xfdfa48e7) else {
+            continue;
+        };
+        // This private station is the only broadcast icon with no texture
+        // binding. When wraparound creates a duplicate cell near list edges,
+        // pick the copy closest to the viewport center (preferring visible).
+        if s.u64(w + 0x178)? != 0 {
+            continue;
+        }
+        let content = s.ptr(w + 0x70)?;
+        let cell = s.ptr(content + 0x70)?;
+        if s.ptr(cell + 0x70) != Some(list) {
+            continue;
+        }
+        let mut rect = Rect::read(s, content)?;
+        rect.x += scroll.x - clip.x;
+        rect.y += scroll.y - clip.y;
+        let vis = visible(s, w, root_addr);
+        let dist = (rect.x + rect.w * 0.5 - clip_center).abs();
+        count += 1;
+        let replace = match best {
+            None => true,
+            Some((_, _, _, best_vis, best_dist)) => (vis && !best_vis) || (vis == best_vis && dist < best_dist),
+        };
+        if replace {
+            best = Some((w, content, rect, vis, dist));
+        }
+    }
+    best.map(|(w, content, rect, _, _)| (w, content, rect, count))
+}
 fn tile(s: &Services, r: &Registry) -> Option<Tile> {
     let list = widget(s, r, r.list, LIST, 0x01d5b133)?;
     // The live unlocked stations plus two wraparound cells.
@@ -173,34 +209,28 @@ fn tile(s: &Services, r: &Registry) -> Option<Tile> {
     }
     let clip = Rect::read(s, viewport)?;
     let scroll = Rect::read(s, list)?;
-    let _root = Rect::read(s, r.context + 0x18)?;
-    let mut empty = None;
-    for index in &r.images {
-        let w = widget(s, r, *index, IMAGE, 0xfdfa48e7)?;
-        // This private station is the only broadcast icon with no texture
-        // binding. An absent/ambiguous binding fails closed.
-        if s.u64(w + 0x178)? != 0 {
-            continue;
-        }
-        let content = s.ptr(w + 0x70)?;
-        let cell = s.ptr(content + 0x70)?;
-        if s.ptr(cell + 0x70) != Some(list) {
-            continue;
-        }
-        if empty.replace((w, content)).is_some() {
-            return None;
-        }
-    }
-    let (image, content) = empty?;
+    let (image, content, rect, empty_count) = pick_empty_tile(s, r, list, clip, scroll)?;
     let root_addr = r.context + 0x18;
-    let mut rect = Rect::read(s, content)?;
-    // Children retain their layout origin while the carousel scrolls its list.
-    rect.x += scroll.x - clip.x;
-    rect.y += scroll.y - clip.y;
     let selected = (rect.x + rect.w * 0.5 - (clip.x + clip.w * 0.5)).abs() < 2.;
+    let vis = visible(s, image, root_addr);
+    // One-shot diagnostic if our tile unexpectedly turns hidden inside the carousel.
+    static LAST_HIDDEN_LOG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !vis && rect.x + rect.w > clip.x && rect.x < clip.x + clip.w {
+        if !LAST_HIDDEN_LOG.swap(true, Ordering::Relaxed) {
+            s.log(&format!(
+                "Omni Radio: cover tile hidden inside viewport (empty_count={empty_count} rect={:.1}..{:.1} clip={:.1}..{:.1})",
+                rect.x,
+                rect.x + rect.w,
+                clip.x,
+                clip.x + clip.w
+            ));
+        }
+    } else if vis {
+        LAST_HIDDEN_LOG.store(false, Ordering::Relaxed);
+    }
     Some(Tile {
         selected,
-        visible: visible(s, image, root_addr),
+        visible: vis,
         at: now(),
         ptrs: TilePointers {
             list,
@@ -332,7 +362,7 @@ pub extern "C" fn draw(o: &Overlay) {
         if HOOK_GATE.load(Ordering::Acquire) == 0 {
             return;
         }
-        let mut wheel_pill: Option<(f32, f32, f32, f32)> = None;
+        let mut vol_prompt_rect: Option<(f32, f32, f32, f32)> = None;
         // Snapshot under a brief lock so layout updates on the script thread never contend
         // with image decoding or draw calls (eliminates carousel flicker).
         let snap = {
@@ -398,18 +428,20 @@ pub extern "C" fn draw(o: &Overlay) {
                     uploaded = true;
                 }
                 if live_selected {
-                    wheel_pill = Some((
-                        r.x * o.width,
-                        r.y * o.height,
-                        r.w * o.width,
-                        r.h * o.height,
-                    ));
+                    vol_prompt_rect = crate::SERVICES
+                        .get()
+                        .and_then(|s| crate::metadata::volume_prompt_rect(s, o.width, o.height));
                 }
+                // Expand clip slightly symmetrically if needed so the 5th tile (-2 on the left)
+                // isn't prematurely clipped by viewport left padding; -3 stays off-screen.
+                let clip_pad = (r.w * 0.15).max(0.0);
+                let cx = (c.x - clip_pad).max(0.0);
+                let cw = (c.w + clip_pad * 2.0).min(1.0 - cx);
                 (o.push_clip)(
                     o.ctx,
-                    c.x * o.width,
+                    cx * o.width,
                     c.y * o.height,
-                    c.w * o.width,
+                    cw * o.width,
                     c.h * o.height,
                 );
                 (o.image_draw_memory)(
@@ -437,7 +469,7 @@ pub extern "C" fn draw(o: &Overlay) {
                 }
             }
         }
-        crate::volume::draw_overlay(o, wheel_pill);
+        crate::volume::draw_overlay(o, vol_prompt_rect);
     });
 }
 

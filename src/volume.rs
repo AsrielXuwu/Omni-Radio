@@ -462,6 +462,7 @@ pub fn tick(s: &Services, flags: u32) {
     let _ = SELECTED | WHEEL;
 }
 
+#[cfg(test)]
 fn format_pill_label(pct: u8) -> String {
     match pct {
         PRESET_LOW => "LOW  42%".to_owned(),
@@ -471,13 +472,13 @@ fn format_pill_label(pct: u8) -> String {
     }
 }
 
-pub fn draw_overlay(o: &Overlay, wheel_tile: Option<(f32, f32, f32, f32)>) {
+pub fn draw_overlay(o: &Overlay, vol_prompt_rect: Option<(f32, f32, f32, f32)>) {
     let open = POPUP_OPEN.load(Ordering::Relaxed);
     let toast_until = TOAST_UNTIL.load(Ordering::Relaxed);
     let t = now();
     let toast_left = toast_until.saturating_sub(t);
     let show_toast = !open && toast_left > 0;
-    if !open && !show_toast && wheel_tile.is_none() {
+    if !open && !show_toast && vol_prompt_rect.is_none() {
         return;
     }
     let pct = PERCENT.load(Ordering::Relaxed);
@@ -506,188 +507,138 @@ pub fn draw_overlay(o: &Overlay, wheel_tile: Option<(f32, f32, f32, f32)>) {
     };
 
     unsafe {
-        // 1. Live volume pill directly beneath the selected Folia cover tile on the radio wheel.
-        if let Some((tx, ty, tw, th)) = wheel_tile {
-            let pill = format_pill_label(pct);
-            let pill_scale = 0.78 * ts;
-            let mut text_w = 0.0f32;
-            let mut text_h = 0.0f32;
-            (o.measure)(o.ctx, Utf8::new(&pill), pill_scale, &mut text_w, &mut text_h);
-            let pw = (text_w + 26.0 * u).max(tw * 0.85).max(112.0 * u);
-            let ph = (text_h + 12.0 * u).max(28.0 * u);
-            let px = tx + (tw - pw) * 0.5;
-            let py = ty + th + 6.0 * u;
-            if py + ph <= o.height {
-                if has_v25 {
-                    let bg = [card_top, card_top, card_bot, card_bot];
-                    (o.rect_gradient)(o.ctx, px, py, pw, ph, bg.as_ptr());
-                    let bar = [accent_top, accent_top, accent_bot, accent_bot];
-                    (o.rect_gradient)(o.ctx, px, py, 3.5 * u, ph, bar.as_ptr());
-                } else {
-                    (o.rect)(o.ctx, px, py, pw, ph, 0.07, 0.05, 0.08, 0.90, 4.0 * u);
-                }
-                (o.outline)(o.ctx, px, py, pw, ph, 1.0, 1.0, 1.0, 0.18, 4.0 * u, 1.0 * u);
-                (o.text)(
+        // 1. Native-style Prev/Next button prompt directly beneath the game's VOLUME (Y) row
+        // (Omni station only; never shifts the native VOLUME row; volume % is now shown inline
+        // inside the native VOLUME text itself, e.g. "音量（中） (75%)").
+        if let Some((vx, vy, _vw, vh)) = vol_prompt_rect {
+            if !LABELS_LOADED.load(Ordering::Relaxed) {
+                let (mut iw, mut ih) = (0u32, 0u32);
+                let ok_p = (o.image_load_memory)(
                     o.ctx,
-                    px + pw * 0.5,
-                    py + (ph - text_h) * 0.5,
-                    Utf8::new(&pill),
-                    pill_scale,
-                    1.0,
-                    1.0,
-                    1.0,
-                    0.96,
-                    1,
-                );
-            }
-
-            // 1b. Skip-track hint pill directly beneath the volume pill (matching style & scale).
-            let py2 = py + ph + 4.0 * u;
-            let ph2 = (26.0 * u).max(text_h + 11.0 * u);
-            if py2 + ph2 <= o.height {
-                if !LABELS_LOADED.load(Ordering::Relaxed) {
-                    let (mut iw, mut ih) = (0u32, 0u32);
-                    let ok_p = (o.image_load_memory)(
-                        o.ctx,
-                        PREV_ZH_KEY,
-                        PREV_ZH_PNG.as_ptr(),
-                        PREV_ZH_PNG.len(),
-                        &mut iw,
-                        &mut ih,
-                    ) != 0;
-                    let ok_n = (o.image_load_memory)(
-                        o.ctx,
-                        NEXT_ZH_KEY,
-                        NEXT_ZH_PNG.as_ptr(),
-                        NEXT_ZH_PNG.len(),
-                        &mut iw,
-                        &mut ih,
-                    ) != 0;
-                    if ok_p && ok_n {
-                        LABELS_LOADED.store(true, Ordering::Relaxed);
-                    }
+                    PREV_ZH_KEY,
+                    PREV_ZH_PNG.as_ptr(),
+                    PREV_ZH_PNG.len(),
+                    &mut iw,
+                    &mut ih,
+                ) != 0;
+                let ok_n = (o.image_load_memory)(
+                    o.ctx,
+                    NEXT_ZH_KEY,
+                    NEXT_ZH_PNG.as_ptr(),
+                    NEXT_ZH_PNG.len(),
+                    &mut iw,
+                    &mut ih,
+                ) != 0;
+                if ok_p && ok_n {
+                    LABELS_LOADED.store(true, Ordering::Relaxed);
                 }
+            }
+            let row_h = (vh * 0.92).clamp(20.0 * u, 30.0 * u);
+            let py = vy + vh + 5.0 * u;
+            if py + row_h <= o.height && vx >= 0.0 {
                 let flags = LAST_FLAGS.load(Ordering::Relaxed);
                 let powered = flags & crate::backend::POWERED != 0;
                 let caps = crate::skip::caps();
-                let can_prev = powered && (caps & (crate::skip::CAP_CONTROL | crate::skip::CAP_PREV) == (crate::skip::CAP_CONTROL | crate::skip::CAP_PREV));
-                let can_next = powered && (caps & (crate::skip::CAP_CONTROL | crate::skip::CAP_NEXT) == (crate::skip::CAP_CONTROL | crate::skip::CAP_NEXT));
+                let can_prev = powered
+                    && (caps & (crate::skip::CAP_CONTROL | crate::skip::CAP_PREV)
+                        == (crate::skip::CAP_CONTROL | crate::skip::CAP_PREV));
+                let can_next = powered
+                    && (caps & (crate::skip::CAP_CONTROL | crate::skip::CAP_NEXT)
+                        == (crate::skip::CAP_CONTROL | crate::skip::CAP_NEXT));
                 let (flash_prev, flash_next) = crate::skip::flash_states(t);
-                let (prev_key, next_key) = crate::skip::hint_labels(crate::SERVICES.get().map(|s| s.host), t);
+                let (prev_key, next_key) =
+                    crate::skip::hint_labels(crate::SERVICES.get().map(|s| s.host), t);
 
-                let hint_scale = 0.72 * ts;
+                let key_scale = 0.72 * ts;
                 let mut pw_k = 0.0f32;
                 let mut ph_k = 0.0f32;
-                (o.measure)(o.ctx, Utf8::new(&prev_key), hint_scale, &mut pw_k, &mut ph_k);
+                (o.measure)(o.ctx, Utf8::new(&prev_key), key_scale, &mut pw_k, &mut ph_k);
                 let mut nw_k = 0.0f32;
                 let mut nh_k = 0.0f32;
-                (o.measure)(o.ctx, Utf8::new(&next_key), hint_scale, &mut nw_k, &mut nh_k);
+                (o.measure)(o.ctx, Utf8::new(&next_key), key_scale, &mut nw_k, &mut nh_k);
 
-                let glyph_h = (ph_k.max(nh_k) * 1.05).max(13.0 * u);
+                let badge_h = (ph_k.max(nh_k) + 6.0 * u).clamp(18.0 * u, row_h);
+                let badge_y = py + (row_h - badge_h) * 0.5;
+                let glyph_h = (ph_k.max(nh_k) * 1.08).max(14.0 * u);
+                let glyph_y = py + (row_h - glyph_h) * 0.5;
                 let prev_gw = glyph_h * PREV_ZH_ASPECT;
                 let next_gw = glyph_h * NEXT_ZH_ASPECT;
-                let key_gap = 4.0 * u;
-                let sep_pad = 10.0 * u;
-                let pad_h = 11.0 * u;
-                let content_w = pw_k + key_gap + prev_gw + sep_pad * 2.0 + nw_k + key_gap + next_gw;
-                let pw2 = (content_w + pad_h * 2.0).max(pw);
-                let px2 = tx + (tw - pw2) * 0.5;
-                let x_start = px2 + (pw2 - content_w) * 0.5;
+                let badge_pad_x = 6.0 * u;
+                let label_gap = 6.0 * u;
+                let item_gap = 18.0 * u;
 
-                if has_v25 {
-                    let bg = [card_top, card_top, card_bot, card_bot];
-                    (o.rect_gradient)(o.ctx, px2, py2, pw2, ph2, bg.as_ptr());
-                    let bar = [accent_top, accent_top, accent_bot, accent_bot];
-                    (o.rect_gradient)(o.ctx, px2, py2, 3.5 * u, ph2, bar.as_ptr());
-                } else {
-                    (o.rect)(o.ctx, px2, py2, pw2, ph2, 0.07, 0.05, 0.08, 0.90, 4.0 * u);
-                }
-                (o.outline)(o.ctx, px2, py2, pw2, ph2, 1.0, 1.0, 1.0, 0.18, 4.0 * u, 1.0 * u);
-
-                let prev_col = if flash_prev {
-                    accent_top
-                } else {
-                    [1.0, 1.0, 1.0, if can_prev { 0.95 } else { 0.35 }]
-                };
-                let next_col = if flash_next {
-                    accent_top
-                } else {
-                    [1.0, 1.0, 1.0, if can_next { 0.95 } else { 0.35 }]
-                };
-                let glyph_y = py2 + (ph2 - glyph_h) * 0.5;
-
-                (o.text)(
-                    o.ctx,
-                    x_start,
-                    py2 + (ph2 - ph_k) * 0.5,
-                    Utf8::new(&prev_key),
-                    hint_scale,
-                    prev_col[0],
-                    prev_col[1],
-                    prev_col[2],
-                    prev_col[3],
-                    0,
-                );
-                let prev_gx = x_start + pw_k + key_gap;
-                if LABELS_LOADED.load(Ordering::Relaxed) {
-                    (o.image_draw_memory)(
+                let draw_item = |x: f32,
+                                 key: &str,
+                                 kw: f32,
+                                 kh: f32,
+                                 img_key: u64,
+                                 gw: f32,
+                                 enabled: bool,
+                                 flash: bool|
+                 -> f32 {
+                    let a = if flash {
+                        1.0
+                    } else if enabled {
+                        0.95
+                    } else {
+                        0.38
+                    };
+                    let bw = (kw + badge_pad_x * 2.0).max(badge_h);
+                    // Native-style rounded solid light keycap badge with dark key text.
+                    let (br, bg, bb) = if flash {
+                        (accent_top[0], accent_top[1], accent_top[2])
+                    } else {
+                        (0.92, 0.92, 0.94)
+                    };
+                    (o.rect)(o.ctx, x, badge_y + 1.0 * u, bw, badge_h, 0.0, 0.0, 0.0, 0.35 * a, 3.5 * u);
+                    (o.rect)(o.ctx, x, badge_y, bw, badge_h, br, bg, bb, a, 3.5 * u);
+                    (o.text)(
                         o.ctx,
-                        PREV_ZH_KEY,
-                        prev_gx,
-                        glyph_y,
-                        prev_gw,
-                        glyph_h,
-                        prev_col[0],
-                        prev_col[1],
-                        prev_col[2],
-                        prev_col[3],
-                        0,
+                        x + bw * 0.5,
+                        badge_y + (badge_h - kh) * 0.5,
+                        Utf8::new(key),
+                        key_scale,
+                        0.08,
+                        0.08,
+                        0.10,
+                        a,
+                        1,
                     );
-                }
+                    let lx = x + bw + label_gap;
+                    if LABELS_LOADED.load(Ordering::Relaxed) {
+                        // Subtle dark drop shadow behind white native-style text.
+                        (o.image_draw_memory)(
+                            o.ctx,
+                            img_key,
+                            lx + 1.0 * u,
+                            glyph_y + 1.0 * u,
+                            gw,
+                            glyph_h,
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.65 * a,
+                            0,
+                        );
+                        (o.image_draw_memory)(
+                            o.ctx,
+                            img_key,
+                            lx,
+                            glyph_y,
+                            gw,
+                            glyph_h,
+                            if flash { accent_top[0] } else { 1.0 },
+                            if flash { accent_top[1] } else { 1.0 },
+                            if flash { accent_top[2] } else { 1.0 },
+                            a,
+                            0,
+                        );
+                    }
+                    lx + gw
+                };
 
-                let sep_x = prev_gx + prev_gw + sep_pad;
-                (o.line)(
-                    o.ctx,
-                    sep_x,
-                    py2 + 5.0 * u,
-                    sep_x,
-                    py2 + ph2 - 5.0 * u,
-                    1.0,
-                    1.0,
-                    1.0,
-                    0.26,
-                    1.0 * u,
-                );
-
-                let next_kx = sep_x + sep_pad;
-                (o.text)(
-                    o.ctx,
-                    next_kx,
-                    py2 + (ph2 - nh_k) * 0.5,
-                    Utf8::new(&next_key),
-                    hint_scale,
-                    next_col[0],
-                    next_col[1],
-                    next_col[2],
-                    next_col[3],
-                    0,
-                );
-                let next_gx = next_kx + nw_k + key_gap;
-                if LABELS_LOADED.load(Ordering::Relaxed) {
-                    (o.image_draw_memory)(
-                        o.ctx,
-                        NEXT_ZH_KEY,
-                        next_gx,
-                        glyph_y,
-                        next_gw,
-                        glyph_h,
-                        next_col[0],
-                        next_col[1],
-                        next_col[2],
-                        next_col[3],
-                        0,
-                    );
-                }
+                let next_x = draw_item(vx, &prev_key, pw_k, ph_k, PREV_ZH_KEY, prev_gw, can_prev, flash_prev) + item_gap;
+                let _ = draw_item(next_x, &next_key, nw_k, nh_k, NEXT_ZH_KEY, next_gw, can_next, flash_next);
             }
         }
 
