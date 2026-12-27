@@ -5,10 +5,7 @@
 use crate::backend::{FOCUSED, PAUSED, POWERED, SELECTED, WHEEL, now};
 use pengvin_mod::{
     Host,
-    input::{
-        PAD_B, PAD_DPAD_DOWN, PAD_DPAD_UP, PAD_LEFT_SHOULDER, PAD_RIGHT_SHOULDER, PAD_X,
-        PadVendor, VK_0, VK_9, VK_A, VK_Z,
-    },
+    input::{PAD_B, PAD_DPAD_DOWN, PAD_DPAD_UP, PAD_X, PadVendor, VK_0, VK_9, VK_A, VK_Z},
 };
 use std::sync::{
     Mutex,
@@ -22,10 +19,9 @@ pub const CAP_CONTROL: u8 = 1;
 pub const CAP_PREV: u8 = 2;
 pub const CAP_NEXT: u8 = 4;
 
-pub const PAD_MODE_LABELS: [&str; 6] = [
+pub const PAD_MODE_LABELS: [&str; 5] = [
     "X / B (Default)",
     "LT / RT",
-    "LB / RB",
     "D-Pad Up / Down",
     "Custom Action Binding",
     "Disabled (Keyboard Only)",
@@ -33,10 +29,9 @@ pub const PAD_MODE_LABELS: [&str; 6] = [
 
 const MODE_XB: u8 = 0;
 const MODE_TRIGGERS: u8 = 1;
-const MODE_BUMPERS: u8 = 2;
-const MODE_DPAD: u8 = 3;
-const MODE_CUSTOM: u8 = 4;
-const MODE_DISABLED: u8 = 5;
+const MODE_DPAD: u8 = 2;
+const MODE_CUSTOM: u8 = 3;
+const MODE_DISABLED: u8 = 4;
 
 const TRIGGER_PRESS: f32 = 0.55;
 const TRIGGER_RELEASE: f32 = 0.30;
@@ -176,10 +171,6 @@ pub fn on_gamepad(
     let (prev_edge, next_edge) = match PAD_MODE.load(Ordering::Relaxed) {
         MODE_XB => (rising & PAD_X != 0, rising & PAD_B != 0),
         MODE_TRIGGERS => (lt_edge, rt_edge),
-        MODE_BUMPERS => (
-            rising & PAD_LEFT_SHOULDER != 0,
-            rising & PAD_RIGHT_SHOULDER != 0,
-        ),
         MODE_DPAD => (rising & PAD_DPAD_UP != 0, rising & PAD_DPAD_DOWN != 0),
         _ => (false, false),
     };
@@ -222,11 +213,6 @@ fn pad_mode_labels(mode: u8, vendor: PadVendor, host: Option<Host>) -> (String, 
             PadVendor::PlayStation => ("L2".into(), "R2".into()),
             PadVendor::Switch => ("ZL".into(), "ZR".into()),
             _ => ("LT".into(), "RT".into()),
-        },
-        MODE_BUMPERS => match vendor {
-            PadVendor::PlayStation => ("L1".into(), "R1".into()),
-            PadVendor::Switch => ("L".into(), "R".into()),
-            _ => ("LB".into(), "RB".into()),
         },
         MODE_DPAD => ("UP".into(), "DN".into()),
         MODE_CUSTOM => {
