@@ -270,10 +270,29 @@ fn bounded(value: &[u8]) -> Vec<u8> {
     v
 }
 fn owned(s: &Services, context: usize, _label: usize) -> bool {
-    // Require authoritative station index agreement so adjacent stations (A->B / E->D)
-    // can never briefly inherit Omni's label during carousel scroll transitions.
+    // Require both authoritative station index AND confirmed carousel center match
+    // so transition/rebuild frames (where wheel::selected is None or false) never clobber
+    // adjacent stations' MEDIA labels.
     crate::title::IS_SELECTED.load(Ordering::Acquire)
-        && crate::wheel::selected(s, context) != Some(false)
+        && crate::wheel::selected(s, context) == Some(true)
+}
+fn is_empty_or_off(raw: &[u8]) -> bool {
+    let Some(body) = raw.strip_suffix(&[0]) else {
+        return false;
+    };
+    body.iter().all(|b| b.is_ascii_whitespace()) || body.eq_ignore_ascii_case(b"OFF")
+}
+fn should_bind_media(powered: bool, current: Option<&[u8]>, target: &[u8]) -> bool {
+    if current == Some(target) {
+        return false;
+    }
+    if !powered {
+        return true;
+    }
+    match current {
+        None => true,
+        Some(cur) => is_empty_or_off(cur) || ours(cur),
+    }
 }
 fn bind(
     s: &Services,
@@ -356,6 +375,7 @@ fn clear_written(s: &Services, context: usize, label: usize) {
             || text(s, entry.widget).as_deref() != Some(entry.value.as_slice())
             || owned(s, context, label)
             || (expected == SONG && entry.value == b"OFF\0")
+            || (expected == MEDIA && is_empty_or_off(&entry.original))
         {
             continue;
         }
@@ -437,12 +457,12 @@ fn refresh(s: &Services, context: usize) -> Option<()> {
         clear_written(s, context, label);
         return Some(());
     }
-    // Ensure MEDIA shows the active Omni station label (e.g. "本地(Lilt)") whenever we are
-    // authoritatively on Omni. If station_label.rs already populated the exact label, no write
-    // occurs; if the title left MEDIA blank/stale/OFF (common with the silent template), bind it.
+    // Only bind MEDIA when missing/blank/OFF, powered off, or updating an existing Omni label
+    // after changing Player Preset. NEVER overwrite another station's real name during scroll
+    // transitions (which caused A->B/E->D name flashes and C->B/C->D right-edge relayout jumps).
     let target_media = crate::player::station_display_cbytes();
     let current_media = live(s, context, label, MEDIA).and_then(|w| text(s, w));
-    if current_media.as_deref() != Some(target_media) {
+    if should_bind_media(powered, current_media.as_deref(), target_media) {
         bind(s, context, label, label, MEDIA, target_media)?;
     }
     let song = fields[1]?;
@@ -590,6 +610,26 @@ mod tests {
         assert!(!is_volume_prompt_text("周杰伦 - 晴天\0".as_bytes()));
         assert!(!is_volume_prompt_text("高能量歌曲\0".as_bytes()));
         assert!(!is_volume_prompt_text("音量\0".as_bytes()));
+    }
+
+    #[test]
+    fn should_bind_media_fills_blank_off_without_clobbering_other_stations() {
+        let target = "本地(Lilt)\0".as_bytes();
+        // Already exact -> no write, no relayout.
+        assert!(!should_bind_media(true, Some(target), target));
+        assert!(!should_bind_media(false, Some(target), target));
+        // Blank / whitespace / OFF / missing -> bind to fix missing station label.
+        assert!(should_bind_media(true, None, target));
+        assert!(should_bind_media(true, Some(b"\0"), target));
+        assert!(should_bind_media(true, Some(b" \0"), target));
+        assert!(should_bind_media(true, Some(b"OFF\0"), target));
+        // Old Omni preset label -> update cleanly.
+        assert!(should_bind_media(true, Some("本地(Folia)\0".as_bytes()), target));
+        // Powered off -> replace generic title label.
+        assert!(should_bind_media(false, Some(b"Radio Off\0"), target));
+        // Powered on showing another station's real name -> NEVER overwrite!
+        assert!(!should_bind_media(true, Some(b"WKTT\0"), target));
+        assert!(!should_bind_media(true, Some(b"Flash FM\0"), target));
     }
 
     #[test]
