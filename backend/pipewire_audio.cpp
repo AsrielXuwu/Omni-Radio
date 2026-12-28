@@ -140,7 +140,7 @@ struct PipeWireAudio::Impl {
     Queue<MixState,128> states;
     MixState current;
     spotify_radio::SpatialProcessor dsp;
-    std::array<short,8192*2> input{}, processed{};
+    std::array<short,8192*2> input{};
     std::array<float,8192*2> samples{};
     std::atomic<uint64_t> captured{}, rendered{}, underruns{}, overruns{};
     static_assert(std::atomic<uint64_t>::is_always_lock_free);
@@ -375,9 +375,8 @@ struct PipeWireAudio::Impl {
             const auto count=std::min<uint32_t>(8192,frames-offset);
             std::memcpy(input.data(),source+offset*4,count*4);
             dsp.setRadioVolume(current.volume);
-            if (!dsp.render(input.data(),processed.data(),count,current.gain,current.mode))
-                std::fill_n(processed.data(),count*2,short{});
-            for (uint32_t i=0;i<count*2;++i) samples[i]=processed[i]/32768.f;
+            if (!dsp.renderFloat(input.data(),samples.data(),count,current.gain,current.mode))
+                std::fill_n(samples.data(),count*2,0.0f);
             const auto written=std::min<size_t>(count*2,output.write(output.context,samples.data(),count*2));
             rendered.fetch_add(written/2,std::memory_order_relaxed);
             overruns.fetch_add(count-written/2,std::memory_order_relaxed);
