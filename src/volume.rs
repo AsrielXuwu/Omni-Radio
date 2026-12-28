@@ -27,7 +27,7 @@ pub const NATIVE_MEDIUM_LOUDNESS: f32 = 0.75;
 const REPEAT_INITIAL_NS: u64 = 260_000_000;
 const REPEAT_INTERVAL_NS: u64 = 55_000_000;
 const TOAST_DURATION_NS: u64 = 1_400_000_000;
-const WHEEL_CLOSE_GRACE_NS: u64 = 250_000_000;
+const WHEEL_CLOSE_GRACE_NS: u64 = 1_000_000_000;
 const STICK_THRESHOLD: f32 = 0.55;
 
 const VK_SHIFT: u8 = 0x10;
@@ -46,6 +46,7 @@ const PAD_BLOCK_MASK: u32 = PAD_A | PAD_B | PAD_DPAD_LEFT | PAD_DPAD_RIGHT;
 
 // Fast lock-free snapshots for hot paths.
 static POPUP_OPEN: AtomicBool = AtomicBool::new(false);
+static SYNCING_CONFIG: AtomicBool = AtomicBool::new(false);
 static PERCENT: AtomicU8 = AtomicU8::new(PRESET_MEDIUM);
 static CONFIG_ID: AtomicU32 = AtomicU32::new(0);
 static LAST_FLAGS: AtomicU32 = AtomicU32::new(0);
@@ -184,11 +185,16 @@ pub fn bind_config_id(id: u32) {
 }
 
 pub fn set_from_config(val: i64) {
+    if SYNCING_CONFIG.load(Ordering::Acquire) {
+        return;
+    }
     let pct = val.clamp(0, 100) as u8;
     PERCENT.store(pct, Ordering::Relaxed);
     let to_save = {
         let st = lock();
-        TOAST_UNTIL.store(now() + TOAST_DURATION_NS, Ordering::Relaxed);
+        if !POPUP_OPEN.load(Ordering::Relaxed) {
+            TOAST_UNTIL.store(now() + TOAST_DURATION_NS, Ordering::Relaxed);
+        }
         st.path.clone().map(|p| (p, pct))
     };
     if let Some((path, pct)) = to_save {
@@ -196,9 +202,18 @@ pub fn set_from_config(val: i64) {
     }
 }
 
+struct SyncConfigGuard;
+impl Drop for SyncConfigGuard {
+    fn drop(&mut self) {
+        SYNCING_CONFIG.store(false, Ordering::Release);
+    }
+}
+
 fn sync_config_to_host(s: &Services, pct: u8) {
     let id = CONFIG_ID.load(Ordering::Relaxed);
     if id != 0 {
+        SYNCING_CONFIG.store(true, Ordering::Release);
+        let _guard = SyncConfigGuard;
         let _ = s.host.config().set_int(id, i64::from(pct));
     }
 }
@@ -417,12 +432,19 @@ pub fn on_gamepad(s: Option<&Services>, buttons: u32, left_x: f32) -> u32 {
     }
 }
 
-fn should_close_after_grace(flags: u32, t: u64, wheel_lost_at: &mut Option<u64>) -> bool {
+fn should_close_after_grace(
+    flags: u32,
+    adjusting: bool,
+    t: u64,
+    wheel_lost_at: &mut Option<u64>,
+) -> bool {
     if flags & FOCUSED == 0 || flags & PAUSED != 0 {
         *wheel_lost_at = None;
         return true;
     }
-    if flags & (WHEEL | SELECTED) == WHEEL | SELECTED {
+    // Keep the popup alive while the user is actively holding Left/Right, because
+    // blocking D-pad Left from the title closes the native radio wheel underneath.
+    if adjusting || (flags & (WHEEL | SELECTED) == WHEEL | SELECTED) {
         *wheel_lost_at = None;
         return false;
     }
@@ -431,7 +453,7 @@ fn should_close_after_grace(flags: u32, t: u64, wheel_lost_at: &mut Option<u64>)
 }
 
 /// Advances step repeats and closes the popup cleanly on pause, focus loss, or once
-/// the radio wheel / station selection stays inactive past a short anti-flicker grace window.
+/// the user stops adjusting and the radio wheel / station selection stays inactive past the grace window.
 pub fn tick(s: &Services, flags: u32) {
     LAST_FLAGS.store(flags, Ordering::Relaxed);
     if !POPUP_OPEN.load(Ordering::Relaxed) {
@@ -440,7 +462,8 @@ pub fn tick(s: &Services, flags: u32) {
     let t = now();
     let should_close = {
         let mut st = lock();
-        should_close_after_grace(flags, t, &mut st.wheel_lost_at)
+        let adjusting = st.key_left || st.key_right || st.pad_dir != 0;
+        should_close_after_grace(flags, adjusting, t, &mut st.wheel_lost_at)
     };
     if should_close {
         close_popup(Some(s));
@@ -706,6 +729,8 @@ pub fn draw_overlay(o: &Overlay) {
 mod tests {
     use super::*;
 
+    static TEST_GUARD: Mutex<()> = Mutex::new(());
+
     #[test]
     fn tier_mapping_matches_radio_volume_presets() {
         assert_eq!(Tier::from_loudness(0.25), Tier::Low);
@@ -739,6 +764,7 @@ mod tests {
 
     #[test]
     fn toggle_popup_opens_only_when_wheel_selected_and_focused() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         assert!(!can_open_with(0));
         assert!(!can_open_with(SELECTED | FOCUSED));
         assert!(!can_open_with(WHEEL | FOCUSED));
@@ -762,8 +788,7 @@ mod tests {
 
     #[test]
     fn sync_native_loudness_ignores_entity_switches_and_inactive_wheel() {
-        static GUARD: Mutex<()> = Mutex::new(());
-        let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         let ped = [1u64, 1];
         let car_a = [2u64, 1];
         let car_b = [3u64, 1];
@@ -833,40 +858,78 @@ mod tests {
     fn popup_auto_closes_after_wheel_grace_and_immediately_on_pause_or_blur() {
         let mut lost = None;
         let active = WHEEL | SELECTED | FOCUSED;
-        assert!(!should_close_after_grace(active, 100, &mut lost));
+        assert!(!should_close_after_grace(active, false, 100, &mut lost));
         assert_eq!(lost, None);
 
         // Single-frame wheel flicker keeps popup open.
-        assert!(!should_close_after_grace(SELECTED | FOCUSED, 1_000, &mut lost));
+        assert!(!should_close_after_grace(SELECTED | FOCUSED, false, 1_000, &mut lost));
         assert_eq!(lost, Some(1_000));
         // Recovering before grace resets the timer.
-        assert!(!should_close_after_grace(active, 1_000 + WHEEL_CLOSE_GRACE_NS - 1, &mut lost));
+        assert!(!should_close_after_grace(
+            active,
+            false,
+            1_000 + WHEEL_CLOSE_GRACE_NS - 1,
+            &mut lost
+        ));
         assert_eq!(lost, None);
 
-        // Staying closed past grace dismisses the popup.
-        assert!(!should_close_after_grace(SELECTED | FOCUSED, 5_000, &mut lost));
+        // Holding Left/Right while BLOCK_PAD_NAV drops WHEEL must keep the popup open.
+        assert!(!should_close_after_grace(FOCUSED, true, 2_000, &mut lost));
         assert!(!should_close_after_grace(
-            SELECTED | FOCUSED,
+            FOCUSED,
+            true,
+            2_000 + WHEEL_CLOSE_GRACE_NS * 10,
+            &mut lost
+        ));
+        assert_eq!(lost, None);
+
+        // Releasing adjustment with wheel closed dismisses cleanly after grace.
+        assert!(!should_close_after_grace(FOCUSED, false, 5_000, &mut lost));
+        assert!(!should_close_after_grace(
+            FOCUSED,
+            false,
             5_000 + WHEEL_CLOSE_GRACE_NS - 1,
             &mut lost
         ));
         assert!(should_close_after_grace(
-            SELECTED | FOCUSED,
+            FOCUSED,
+            false,
             5_000 + WHEEL_CLOSE_GRACE_NS,
             &mut lost
         ));
 
-        // Switching to another station also dismisses after grace.
+        // Switching to another station without input also dismisses after grace.
         lost = None;
-        assert!(!should_close_after_grace(WHEEL | FOCUSED, 10_000, &mut lost));
+        assert!(!should_close_after_grace(WHEEL | FOCUSED, false, 10_000, &mut lost));
         assert!(should_close_after_grace(
             WHEEL | FOCUSED,
+            false,
             10_000 + WHEEL_CLOSE_GRACE_NS,
             &mut lost
         ));
 
-        // Pause or focus loss closes immediately.
-        assert!(should_close_after_grace(active | PAUSED, 20_000, &mut lost));
-        assert!(should_close_after_grace(WHEEL | SELECTED, 20_000, &mut lost));
+        // Pause or focus loss closes immediately even while adjusting.
+        assert!(should_close_after_grace(active | PAUSED, true, 20_000, &mut lost));
+        assert!(should_close_after_grace(WHEEL | SELECTED, true, 20_000, &mut lost));
+    }
+
+    #[test]
+    fn config_self_echo_does_not_trigger_toast_or_overwrite() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        PERCENT.store(75, Ordering::Relaxed);
+        TOAST_UNTIL.store(0, Ordering::Relaxed);
+        POPUP_OPEN.store(false, Ordering::Relaxed);
+        SYNCING_CONFIG.store(true, Ordering::Release);
+        set_from_config(33);
+        SYNCING_CONFIG.store(false, Ordering::Release);
+        assert_eq!(percent(), 75);
+        assert_eq!(TOAST_UNTIL.load(Ordering::Relaxed), 0);
+
+        // External config update while popup is open updates percent without setting toast.
+        POPUP_OPEN.store(true, Ordering::Relaxed);
+        set_from_config(60);
+        assert_eq!(percent(), 60);
+        assert_eq!(TOAST_UNTIL.load(Ordering::Relaxed), 0);
+        POPUP_OPEN.store(false, Ordering::Relaxed);
     }
 }
