@@ -49,6 +49,22 @@ const PAD_B: u32 = 1 << 3;
 const PAD_DPAD_LEFT: u32 = 1 << 8;
 const PAD_DPAD_RIGHT: u32 = 1 << 9;
 const PAD_BLOCK_MASK: u32 = PAD_A | PAD_B | PAD_DPAD_LEFT | PAD_DPAD_RIGHT;
+const MAX_PAD_SLOTS: usize = 8;
+
+const SWALLOW_LEFT: u8 = 1 << 0;
+const SWALLOW_RIGHT: u8 = 1 << 1;
+const SWALLOW_RETURN: u8 = 1 << 2;
+const SWALLOW_ESCAPE: u8 = 1 << 3;
+
+fn swallow_key_bit(vk: u8) -> u8 {
+    match vk {
+        VK_LEFT => SWALLOW_LEFT,
+        VK_RIGHT => SWALLOW_RIGHT,
+        VK_RETURN => SWALLOW_RETURN,
+        VK_ESCAPE => SWALLOW_ESCAPE,
+        _ => 0,
+    }
+}
 
 // Fast lock-free snapshots for hot paths.
 static POPUP_OPEN: AtomicBool = AtomicBool::new(false);
@@ -123,6 +139,9 @@ struct VolumeState {
     repeat: HoldRepeat,
     wheel_lost_at: Option<u64>,
     sent_configs: VecDeque<(u8, u64)>,
+    swallow_pad: [u32; MAX_PAD_SLOTS],
+    last_pad_buttons: [u32; MAX_PAD_SLOTS],
+    swallow_keys: u8,
 }
 
 static STATE: Mutex<VolumeState> = Mutex::new(VolumeState {
@@ -138,6 +157,9 @@ static STATE: Mutex<VolumeState> = Mutex::new(VolumeState {
     repeat: HoldRepeat { dir: 0, next_at: 0 },
     wheel_lost_at: None,
     sent_configs: VecDeque::new(),
+    swallow_pad: [0; MAX_PAD_SLOTS],
+    last_pad_buttons: [0; MAX_PAD_SLOTS],
+    swallow_keys: 0,
 });
 
 fn lock() -> std::sync::MutexGuard<'static, VolumeState> {
@@ -189,6 +211,9 @@ pub fn init(data_dir: &Path) {
     st.repeat = HoldRepeat::default();
     st.wheel_lost_at = None;
     st.sent_configs.clear();
+    st.swallow_pad = [0; MAX_PAD_SLOTS];
+    st.last_pad_buttons = [0; MAX_PAD_SLOTS];
+    st.swallow_keys = 0;
 }
 
 pub fn bind_config_id(id: u32) {
@@ -258,6 +283,9 @@ pub fn reset_on_shutdown() {
     POPUP_OPEN.store(false, Ordering::Relaxed);
     let to_save = {
         let mut st = lock();
+        st.swallow_pad = [0; MAX_PAD_SLOTS];
+        st.last_pad_buttons = [0; MAX_PAD_SLOTS];
+        st.swallow_keys = 0;
         if st.dirty {
             st.dirty = false;
             st.path.clone().map(|p| (p, PERCENT.load(Ordering::Relaxed)))
@@ -294,42 +322,50 @@ fn can_open_with(flags: u32) -> bool {
     flags & (OPEN_MASK | PAUSED) == OPEN_MASK
 }
 
-pub fn toggle_popup(s: Option<&Services>) {
-    let was_open = POPUP_OPEN.load(Ordering::Relaxed);
-    if !was_open && !can_open_with(LAST_FLAGS.load(Ordering::Relaxed)) {
-        return;
+fn latch_held_inputs(st: &mut VolumeState) -> (u32, u8) {
+    let mut pad_union = 0u32;
+    for slot in 0..MAX_PAD_SLOTS {
+        let held = st.last_pad_buttons[slot] & PAD_BLOCK_MASK;
+        st.swallow_pad[slot] |= held;
+        pad_union |= st.swallow_pad[slot];
     }
-    let now_open = !was_open;
-    POPUP_OPEN.store(now_open, Ordering::Relaxed);
-    let mut to_save = None;
-    {
-        let mut st = lock();
-        st.repeat = HoldRepeat::default();
-        st.key_left = false;
-        st.key_right = false;
-        st.shift = false;
-        st.pad_dir = 0;
-        st.active_pad_slot = None;
-        st.wheel_lost_at = None;
-        if !now_open && st.dirty {
-            st.dirty = false;
-            to_save = st.path.clone().map(|p| (p, PERCENT.load(Ordering::Relaxed)));
-        }
+    if st.key_left {
+        st.swallow_keys |= SWALLOW_LEFT;
     }
-    if let Some((path, pct)) = to_save {
-        persist(&path, pct);
-        if let Some(s) = s {
-            sync_config_to_host(s, pct);
-        }
+    if st.key_right {
+        st.swallow_keys |= SWALLOW_RIGHT;
     }
+    (pad_union, st.swallow_keys)
 }
 
-pub fn close_popup(s: Option<&Services>) {
+pub fn toggle_popup(s: Option<&Services>) {
+    if POPUP_OPEN.load(Ordering::Relaxed) {
+        close_popup_with(s, "toggle");
+        return;
+    }
+    if !can_open_with(LAST_FLAGS.load(Ordering::Relaxed)) {
+        return;
+    }
+    POPUP_OPEN.store(true, Ordering::Relaxed);
+    let mut st = lock();
+    st.repeat = HoldRepeat::default();
+    st.key_left = false;
+    st.key_right = false;
+    st.shift = false;
+    st.pad_dir = 0;
+    st.active_pad_slot = None;
+    st.wheel_lost_at = None;
+    st.swallow_keys = 0;
+}
+
+fn close_popup_with(s: Option<&Services>, reason: &str) {
     if !POPUP_OPEN.swap(false, Ordering::Relaxed) {
         return;
     }
-    let to_save = {
+    let pct = PERCENT.load(Ordering::Relaxed);
+    let (to_save, pad_mask, key_mask) = {
         let mut st = lock();
+        let (pad_mask, key_mask) = latch_held_inputs(&mut st);
         st.repeat = HoldRepeat::default();
         st.key_left = false;
         st.key_right = false;
@@ -337,18 +373,24 @@ pub fn close_popup(s: Option<&Services>) {
         st.pad_dir = 0;
         st.active_pad_slot = None;
         st.wheel_lost_at = None;
-        if st.dirty {
+        let to_save = if st.dirty {
             st.dirty = false;
-            st.path.clone().map(|p| (p, PERCENT.load(Ordering::Relaxed)))
+            st.path.clone().map(|p| (p, pct))
         } else {
             None
-        }
+        };
+        (to_save, pad_mask, key_mask)
     };
     if let Some((path, pct)) = to_save {
         persist(&path, pct);
         if let Some(s) = s {
             sync_config_to_host(s, pct);
         }
+    }
+    if let Some(s) = s {
+        s.log(&format!(
+            "Omni Radio: volume popup closed ({reason}, pct={pct}%, swallow_pad=0x{pad_mask:x}, swallow_keys=0x{key_mask:x})"
+        ));
     }
 }
 
@@ -434,6 +476,16 @@ pub fn on_key(s: Option<&Services>, vk: u8, down: bool, modifiers: u8) -> bool {
         return false;
     }
     if !POPUP_OPEN.load(Ordering::Relaxed) {
+        let bit = swallow_key_bit(vk);
+        if bit != 0 {
+            let mut st = lock();
+            if st.swallow_keys & bit != 0 {
+                if !down {
+                    st.swallow_keys &= !bit;
+                }
+                return true;
+            }
+        }
         return false;
     }
     let has_ctrl_alt = modifiers & (MOD_CTRL | MOD_ALT) != 0;
@@ -465,7 +517,8 @@ pub fn on_key(s: Option<&Services>, vk: u8, down: bool, modifiers: u8) -> bool {
                 return false;
             }
             if down {
-                close_popup(s);
+                lock().swallow_keys |= swallow_key_bit(vk);
+                close_popup_with(s, if vk == VK_RETURN { "key_enter" } else { "key_esc" });
             }
             true
         }
@@ -483,8 +536,14 @@ pub fn on_gamepad(
     buttons: u32,
     left_x: f32,
 ) -> u32 {
+    let slot_idx = (slot as usize).min(MAX_PAD_SLOTS - 1);
+    let track_slot = (slot as usize) < MAX_PAD_SLOTS;
     if !connected {
         let mut st = lock();
+        if track_slot {
+            st.swallow_pad[slot_idx] = 0;
+            st.last_pad_buttons[slot_idx] = 0;
+        }
         if st.active_pad_slot == Some(slot) || st.active_pad_slot.is_none() {
             st.pad_dir = 0;
             st.active_pad_slot = None;
@@ -493,6 +552,13 @@ pub fn on_gamepad(
         return 0;
     }
     if !POPUP_OPEN.load(Ordering::Relaxed) {
+        if track_slot {
+            let mut st = lock();
+            st.last_pad_buttons[slot_idx] = buttons;
+            let held = st.swallow_pad[slot_idx] & buttons;
+            st.swallow_pad[slot_idx] = held;
+            return held;
+        }
         return 0;
     }
     let wheel_active = LAST_FLAGS.load(Ordering::Relaxed) & (WHEEL | SELECTED) == WHEEL | SELECTED;
@@ -507,6 +573,9 @@ pub fn on_gamepad(
     let next_dir = if dpad_dir != 0 { dpad_dir } else { stick_dir };
     let owns_slot = {
         let mut st = lock();
+        if track_slot {
+            st.last_pad_buttons[slot_idx] = buttons;
+        }
         if st.active_pad_slot.is_none() || st.active_pad_slot == Some(slot) {
             st.pad_dir = next_dir;
             st.active_pad_slot = (next_dir != 0).then_some(slot);
@@ -516,7 +585,11 @@ pub fn on_gamepad(
         }
     };
     if buttons & (PAD_A | PAD_B) != 0 {
-        close_popup(s);
+        if track_slot {
+            lock().swallow_pad[slot_idx] |= buttons & PAD_BLOCK_MASK;
+        }
+        let reason = if buttons & PAD_B != 0 { "pad_b" } else { "pad_a" };
+        close_popup_with(s, reason);
     }
     if wheel_active && owns_slot && left_x.abs() > STICK_THRESHOLD {
         u32::MAX
@@ -551,6 +624,38 @@ fn should_close_after_grace(
 pub fn tick(s: &Services, flags: u32) {
     LAST_FLAGS.store(flags, Ordering::Relaxed);
     if !POPUP_OPEN.load(Ordering::Relaxed) {
+        let active_swallow = {
+            let mut st = lock();
+            if st.swallow_keys == 0 {
+                0
+            } else {
+                let inp = s.host.input();
+                for (bit, vk) in [
+                    (SWALLOW_LEFT, VK_LEFT),
+                    (SWALLOW_RIGHT, VK_RIGHT),
+                    (SWALLOW_RETURN, VK_RETURN),
+                    (SWALLOW_ESCAPE, VK_ESCAPE),
+                ] {
+                    if st.swallow_keys & bit != 0 && !inp.is_key_down(vk) {
+                        st.swallow_keys &= !bit;
+                    }
+                }
+                st.swallow_keys
+            }
+        };
+        if active_swallow != 0 {
+            let ext = s.host.input_ext();
+            for (bit, vk) in [
+                (SWALLOW_LEFT, VK_LEFT),
+                (SWALLOW_RIGHT, VK_RIGHT),
+                (SWALLOW_RETURN, VK_RETURN),
+                (SWALLOW_ESCAPE, VK_ESCAPE),
+            ] {
+                if active_swallow & bit != 0 {
+                    ext.block_key(vk);
+                }
+            }
+        }
         return;
     }
     let t = now();
@@ -560,7 +665,14 @@ pub fn tick(s: &Services, flags: u32) {
         should_close_after_grace(flags, adjusting, t, &mut st.wheel_lost_at)
     };
     if should_close {
-        close_popup(Some(s));
+        let reason = if flags & FOCUSED == 0 {
+            "blur"
+        } else if flags & PAUSED != 0 {
+            "pause"
+        } else {
+            "grace"
+        };
+        close_popup_with(Some(s), reason);
         return;
     }
     let inp = s.host.input();
@@ -1134,6 +1246,7 @@ mod tests {
         assert!(on_key(None, VK_ESCAPE, true, 0));
         assert!(!POPUP_OPEN.load(Ordering::Relaxed));
         assert!(!lock().shift);
+        assert!(on_key(None, VK_ESCAPE, false, 0)); // release Esc latch
 
         // Holding Left then releasing while Ctrl is held still clears key_left.
         POPUP_OPEN.store(true, Ordering::Relaxed);
@@ -1142,6 +1255,54 @@ mod tests {
         assert!(!on_key(None, VK_LEFT, false, MOD_CTRL));
         assert!(!lock().key_left);
         POPUP_OPEN.store(false, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn closing_with_pad_ab_swallows_until_release_then_passes_next_press() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        LAST_FLAGS.store(WHEEL | SELECTED | FOCUSED, Ordering::Relaxed);
+        {
+            let mut st = lock();
+            st.swallow_pad = [0; MAX_PAD_SLOTS];
+            st.last_pad_buttons = [0; MAX_PAD_SLOTS];
+            st.active_pad_slot = None;
+            st.pad_dir = 0;
+        }
+        // Test both B (back) and A (confirm).
+        for btn in [PAD_B, PAD_A] {
+            POPUP_OPEN.store(true, Ordering::Relaxed);
+            // Closing frame blocks all nav buttons.
+            assert_eq!(on_gamepad(None, 0, true, btn, 0.0), PAD_BLOCK_MASK);
+            assert!(!POPUP_OPEN.load(Ordering::Relaxed));
+            // Held button across subsequent polls MUST stay masked (no synthetic rising edge).
+            for _ in 0..5 {
+                assert_eq!(on_gamepad(None, 0, true, btn, 0.0), btn);
+            }
+            // Releasing clears the latch.
+            assert_eq!(on_gamepad(None, 0, true, 0, 0.0), 0);
+            assert_eq!(lock().swallow_pad[0], 0);
+            // Next fresh press goes straight through to the title.
+            assert_eq!(on_gamepad(None, 0, true, btn, 0.0), 0);
+        }
+    }
+
+    #[test]
+    fn closing_with_key_return_escape_swallows_until_release() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        lock().swallow_keys = 0;
+        for vk in [VK_RETURN, VK_ESCAPE] {
+            POPUP_OPEN.store(true, Ordering::Relaxed);
+            // Press closes popup and consumes key.
+            assert!(on_key(None, vk, true, 0));
+            assert!(!POPUP_OPEN.load(Ordering::Relaxed));
+            // Repeat while held stays consumed.
+            assert!(on_key(None, vk, true, 0));
+            // Release consumes up edge and clears latch.
+            assert!(on_key(None, vk, false, 0));
+            assert_eq!(lock().swallow_keys, 0);
+            // Next press is no longer consumed.
+            assert!(!on_key(None, vk, true, 0));
+        }
     }
 
     #[test]
