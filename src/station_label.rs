@@ -19,8 +19,8 @@ struct Text {
     text: usize,
 }
 struct LabelTable {
-    _utf16: [Box<[u16]>; 7],
-    items: [Text; 7],
+    _utf16: [[Box<[u16]>; 7]; 2],
+    items: [[Text; 7]; 2],
 }
 static LABELS: OnceLock<LabelTable> = OnceLock::new();
 pub fn validate(s: &Services) -> bool {
@@ -66,7 +66,7 @@ fn label(s: &Services, object: usize) -> Option<&'static Text> {
         let value = make_labels(s, object)?;
         LABELS.get_or_init(|| value)
     };
-    Some(&table.items[crate::player::preset_index()])
+    Some(&table.items[crate::player::label_language()][crate::player::preset_index()])
 }
 fn make_labels(s: &Services, object: usize) -> Option<LabelTable> {
     let vtable = s.ptr(object)?;
@@ -115,20 +115,25 @@ fn make_labels(s: &Services, object: usize) -> Option<LabelTable> {
         }
         false
     };
-    let utf16_bufs: [Box<[u16]>; 7] = std::array::from_fn(|i| {
-        crate::player::station_display_str(i)
-            .encode_utf16()
-            .chain(Some(0))
-            .collect::<Vec<u16>>()
-            .into_boxed_slice()
+    let utf16_bufs: [[Box<[u16]>; 7]; 2] = std::array::from_fn(|lang| {
+        std::array::from_fn(|i| {
+            crate::player::station_display_str_for(lang, i)
+                .encode_utf16()
+                .chain(Some(0))
+                .collect::<Vec<u16>>()
+                .into_boxed_slice()
+        })
     });
-    let items: [Text; 7] = std::array::from_fn(|i| Text {
-        vtable,
-        text: if is_utf8 {
-            crate::player::DISPLAY_NAMES_NUL[i].as_ptr() as usize
-        } else {
-            utf16_bufs[i].as_ptr() as usize
-        },
+    let items: [[Text; 7]; 2] = std::array::from_fn(|lang| {
+        let utf8_table = crate::player::display_names_for_lang(lang);
+        std::array::from_fn(|i| Text {
+            vtable,
+            text: if is_utf8 {
+                utf8_table[i].as_ptr() as usize
+            } else {
+                utf16_bufs[lang][i].as_ptr() as usize
+            },
+        })
     });
     Some(LabelTable {
         _utf16: utf16_bufs,

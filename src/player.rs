@@ -26,7 +26,21 @@ pub const PRESET_LABELS: [&str; 7] = [
     "Custom (player.conf)",
 ];
 
-pub const DISPLAY_NAMES_NUL: [&[u8]; 7] = [
+pub const LANG_LABELS: [&str; 2] = ["English", "Chinese (zh-CN)"];
+pub const LANG_EN: u32 = 0;
+pub const LANG_ZH: u32 = 1;
+
+pub const DISPLAY_NAMES_EN_NUL: [&[u8]; 7] = [
+    b"Local(Folia)\0",
+    b"Local(YAQMC)\0",
+    b"Local(Quaver Music)\0",
+    b"Local(Lilt)\0",
+    b"Local(Auto No Web)\0",
+    b"Local(Auto ALL)\0",
+    b"Local(Custom)\0",
+];
+
+pub const DISPLAY_NAMES_ZH_NUL: [&[u8]; 7] = [
     "本地(Folia)\0".as_bytes(),
     "本地(YAQMC)\0".as_bytes(),
     "本地(Quaver Music)\0".as_bytes(),
@@ -36,17 +50,37 @@ pub const DISPLAY_NAMES_NUL: [&[u8]; 7] = [
     "本地(Custom)\0".as_bytes(),
 ];
 
+static LABEL_LANG: AtomicU32 = AtomicU32::new(LANG_ZH);
+
+pub fn set_label_language(index: u32) {
+    let clamped = index.min(LANG_ZH);
+    LABEL_LANG.store(clamped, Ordering::Relaxed);
+}
+
+pub fn label_language() -> usize {
+    (LABEL_LANG.load(Ordering::Relaxed) as usize).min(1)
+}
+
 pub fn preset_index() -> usize {
-    (PRESET_INDEX.load(Ordering::Relaxed) as usize).min(DISPLAY_NAMES_NUL.len() - 1)
+    (PRESET_INDEX.load(Ordering::Relaxed) as usize).min(DISPLAY_NAMES_ZH_NUL.len() - 1)
+}
+
+pub fn display_names_for_lang(lang: usize) -> &'static [&'static [u8]; 7] {
+    if lang == LANG_EN as usize {
+        &DISPLAY_NAMES_EN_NUL
+    } else {
+        &DISPLAY_NAMES_ZH_NUL
+    }
 }
 
 pub fn station_display_cbytes() -> &'static [u8] {
-    DISPLAY_NAMES_NUL[preset_index()]
+    display_names_for_lang(label_language())[preset_index()]
 }
 
-pub fn station_display_str(index: usize) -> &'static str {
-    let bytes = DISPLAY_NAMES_NUL[index.min(DISPLAY_NAMES_NUL.len() - 1)];
-    std::str::from_utf8(&bytes[..bytes.len() - 1]).unwrap_or("本地(Folia)")
+pub fn station_display_str_for(lang: usize, index: usize) -> &'static str {
+    let table = display_names_for_lang(lang);
+    let bytes = table[index.min(table.len() - 1)];
+    std::str::from_utf8(&bytes[..bytes.len() - 1]).unwrap_or("Local(Folia)")
 }
 
 pub fn is_station_label(text: &[u8]) -> bool {
@@ -56,8 +90,9 @@ pub fn is_station_label(text: &[u8]) -> bool {
     if t.eq_ignore_ascii_case(b"Folia") || t.eq_ignore_ascii_case(b"Folia Radio") {
         return true;
     }
-    DISPLAY_NAMES_NUL
+    DISPLAY_NAMES_ZH_NUL
         .iter()
+        .chain(DISPLAY_NAMES_EN_NUL.iter())
         .any(|d| &d[..d.len() - 1] == t)
 }
 
@@ -463,16 +498,25 @@ mod tests {
         assert!(!auto_all.exclude_browsers);
         assert!(auto_all.match_by_pid_only);
 
-        assert_eq!(station_display_str(0), "本地(Folia)");
-        assert_eq!(station_display_str(1), "本地(YAQMC)");
-        assert_eq!(station_display_str(2), "本地(Quaver Music)");
-        assert_eq!(station_display_str(3), "本地(Lilt)");
-        assert_eq!(station_display_str(4), "本地(Auto No Web)");
-        assert_eq!(station_display_str(5), "本地(Auto ALL)");
-        assert_eq!(station_display_str(6), "本地(Custom)");
+        assert_eq!(station_display_str_for(LANG_ZH as usize, 0), "本地(Folia)");
+        assert_eq!(station_display_str_for(LANG_ZH as usize, 1), "本地(YAQMC)");
+        assert_eq!(station_display_str_for(LANG_ZH as usize, 2), "本地(Quaver Music)");
+        assert_eq!(station_display_str_for(LANG_ZH as usize, 3), "本地(Lilt)");
+        assert_eq!(station_display_str_for(LANG_ZH as usize, 4), "本地(Auto No Web)");
+        assert_eq!(station_display_str_for(LANG_ZH as usize, 5), "本地(Auto ALL)");
+        assert_eq!(station_display_str_for(LANG_ZH as usize, 6), "本地(Custom)");
+        assert_eq!(station_display_str_for(LANG_EN as usize, 0), "Local(Folia)");
+        assert_eq!(station_display_str_for(LANG_EN as usize, 1), "Local(YAQMC)");
+        assert_eq!(station_display_str_for(LANG_EN as usize, 2), "Local(Quaver Music)");
+        assert_eq!(station_display_str_for(LANG_EN as usize, 3), "Local(Lilt)");
+        assert_eq!(station_display_str_for(LANG_EN as usize, 4), "Local(Auto No Web)");
+        assert_eq!(station_display_str_for(LANG_EN as usize, 5), "Local(Auto ALL)");
+        assert_eq!(station_display_str_for(LANG_EN as usize, 6), "Local(Custom)");
         assert!(is_station_label(b"Folia\0"));
         assert!(is_station_label("本地(Auto No Web)\0".as_bytes()));
         assert!(is_station_label("本地(Auto ALL)\0".as_bytes()));
+        assert!(is_station_label(b"Local(Auto No Web)\0"));
+        assert!(is_station_label(b"Local(Lilt)\0"));
         assert!(!is_station_label(b"WKTT\0"));
     }
 
