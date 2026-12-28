@@ -1,5 +1,5 @@
 name = "Omni Radio"
-version = "0.4.1"
+version = "0.4.2"
 abi = "1.6"
 author = "Adapted from Dot's Spotify Radio"
 description = "Universal Linux MPRIS in-game radio (Folia, YAQMC, Quaver Music, Lilt, Auto & custom players) with PipeWire routing, integrated Radio Volume wheel UI, custom percentage badge, and rebindable fine-volume popup hotkey."

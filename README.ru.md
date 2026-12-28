@@ -1,4 +1,4 @@
-# Omni Radio (v0.4.1)
+# Omni Radio (v0.4.2)
 
 [![CI](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml)
 [![Release](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/release.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/releases/latest)
@@ -31,7 +31,7 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --mods-dir /path/to/PengVIn/mods
 
 # Установить конкретную версию
-curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.1
+curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.2
 
 # Удалить мод (сохраняя конфигурацию и данные в .pengvin/)
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --uninstall
@@ -45,6 +45,8 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
    ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
    ~/.local/share/PengVIn/mods/omni-radio/mod.toml
    ~/.local/share/PengVIn/mods/omni-radio/icon.svg
+   ~/.local/share/PengVIn/mods/omni-radio/LICENSE
+   ~/.local/share/PengVIn/mods/omni-radio/LICENSE-pengvin-mod
    ```
 3. В **PengVIn Launcher → Mods** включите **`Omni Radio`** и оставьте встроенные **`Radio volume`** и **`Spotify Radio`** выключенными.
 
@@ -66,6 +68,7 @@ cargo build --release --locked
 # Установка
 install -Dm755 target/release/libomni_radio.so ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
 install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/omni-radio/
+install -Dm644 vendor-v1/pengvin-mod/LICENSE ~/.local/share/PengVIn/mods/omni-radio/LICENSE-pengvin-mod
 ```
 
 ---
@@ -87,7 +90,7 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 ## Поддерживаемые плееры и пресеты
 
-Переключайте пресет прямо в игре: **`Пауза → Настройки → PengVIn → Mods → Omni Radio → Player Preset`**. Название станции в колесе радио обновляется автоматически:
+Переключайте пресет прямо в игре: **`Пауза → Настройки → PengVIn → Mods → Omni Radio → Player Preset`**. Название станции в колесе радио обновляется автоматически (`Station Label Language` по умолчанию **`Auto / 自动 (System)`** — определяет язык по `LC_ALL` → `LC_MESSAGES` → `LANGUAGE` → `LANG` и переключает `本地(...)` / `Local(...)`):
 
 | `Player Preset` | Название в игре | Описание |
 | --- | --- | --- |
@@ -121,7 +124,7 @@ allow_any_https_artwork = false
 
 - **Как узнать имя плеера:** выполните `playerctl -l` для списка MPRIS-сервисов. Если плеер не найден, откройте `<mods>/.pengvin/logs/omni-radio.log` — туда один раз записываются обнаруженные MPRIS-сервисы и потоки PipeWire того же PID.
 - **`match_by_pid_only`:** если плеер сообщает общее имя в PipeWire (`Chromium`, `electron`, `ALSA plug-in`), установите `true` для безопасного сопоставления в пределах дерева PID / одной песочницы Flatpak.
-- **`artwork_hosts`:** `file://` и популярные HTTPS-CDN (QQ, NetEase, Apple, Kugou, Kuwo, Spotify) уже встроены. Дополнительные домены можно указать через запятую или включить `allow_any_https_artwork = true` (запрет редиректов, лимит 4 MiB и проверка PNG/JPEG/WEBP сохраняются).
+- **`artwork_hosts`:** `file://` и популярные HTTPS-CDN (QQ, NetEase, Apple, Kugou, Kuwo, Spotify) уже встроены. Дополнительные домены можно указать через запятую или включить `allow_any_https_artwork = true` (`host.http` разрешает до 10 только HTTPS-редиректов; лимит 4 MiB и проверка PNG/JPEG/WEBP сохраняются).
 
 ---
 
@@ -141,15 +144,18 @@ allow_any_https_artwork = false
 | --- | --- | --- | --- |
 | Переключить уровень Низк./Сред./Выс. | `G` | `Y` | Открыто колесо радио |
 | Открыть / закрыть панель точной громкости | **`F8`** *(настраивается)* | **`LS`** *(настраивается)* | Открыто колесо радио и выбрана Omni Radio (не мешает обычному геймплею) |
-| Регулировка громкости | `← / →` (`±1%`), `Shift` (`±5%`) | Крестовина `← / →` или левый стик | Открыта панель громкости |
-| Подтвердить и закрыть панель | `Enter` / `Esc` / клавиша вызова | `A` / `B` / кнопка вызова | Открыта панель громкости |
-| Предыдущий / следующий трек | **`J` / `L`** *(настраивается)* | **`X` / `B`** *(по умолчанию; в `Skip Buttons (Pad)` можно выбрать `LT/RT`, `UP/DN`, пользовательскую привязку или выключить)* | Открыто колесо, выбрана Omni Radio, питание включено, панель закрыта |
-| Воспроизведение / Пауза | `Ctrl+Alt+K` | — | Окно в фокусе, без паузы, выбрана и включена Omni Radio |
-| Наушники / портативное радио пешком | `Ctrl+Shift+H` / `Ctrl+Shift+P` | — | Окно в фокусе и без паузы |
+| Регулировка громкости | `← / →` (`±1%`), `Shift` (`±5%`) | Крестовина `← / →` или левый стик | Панель открыта (удержание не закрывает панель, даже если колесо скрылось; без повторного тоста при настройке) |
+| Подтвердить и закрыть панель | `Enter` / `Esc` / клавиша вызова | `A` / `B` / кнопка вызова | Мгновенно или автоматически через **`3s`** бездействия (также при паузе или потере фокуса) |
+| Предыдущий / следующий трек | **`J` / `L`** *(настраивается)* | **`X` / `B`** *(по умолчанию задаётся пресетом `Skip Buttons (Pad)`: `X/B`, `LT/RT`, `UP/DN`, `Custom Action Binding` или выкл.; в Actions колонка геймпада пуста по умолчанию, т.к. `PadChord` поддерживает только цифровые кнопки)* | Открыто колесо, выбрана Omni Radio, питание включено, панель закрыта |
+| Воспроизведение / Пауза | **`Ctrl+Alt+K`** *(настраивается, только клавиатура)* | Игнорируется | Окно в фокусе, без паузы, выбрана и включена Omni Radio (панель закрыта) |
+| Наушники / портативное радио пешком | **`Ctrl+Shift+H` / `Ctrl+Shift+P`** *(настраивается, только клавиатура)* | Игнорируется | Окно в фокусе и без паузы (вне колеса). **Программное перенаправление звука** как в `Spotify Radio` / `YTMusic Radio` (не надевает 3D-наушники и не меняет индекс станции) |
 
 ---
 
 ## Примечания и благодарности
+
+- **`Reset Mod Defaults`** сбрасывает настройки мода (громкость `75%`, язык `Auto`, пресет `Auto (All MPRIS)`, пресет переключения треков `X / B`). Привязки клавиш принадлежат общему файлу PengVIn `<mods>/.pengvin/hotkeys.toml` (ABI не содержит `reset_binding`); сбрасывайте их в интерфейсе Hotkeys или удалив `[actions."omni-radio:*"]`.
+- Подписи и описания в меню PengVIn двуязычные (`English / 中文`). Из-за ограничений ABI (текст регистрируется один раз при старте) и шрифта `Inter` в игровом оверлее (без CJK) китайская часть во внутриигровом меню может отображаться как `?`, тогда как в лаунчере текст отображается полностью; название станции в игре (`本地(...)` / `Local(...)`) переключается на лету.
 
 - Держите встроенные **`Radio volume`** и **`Spotify Radio`** выключенными во избежание двойного усиления или дублирующихся станций. Поскольку Omni Radio отключается при изменении количества зарегистрированных станций, он конфликтует с любым модом, добавляющим радиостанции (например, Nubston Radio Manager, Non-Stop-Pop, Yumi Co. Radio, PengFM, Skyline, Kerosene, YTMusic Radio, Custom Radio и Plaza Radio).
 - Пересечения клавиш по умолчанию: `F8` (переназначаемая) пересекается с ViceDrive, Uno com Escada, FasterMP, Skyline, Webshooters, Friendzone, Menu Mouse и SE Speedometer; при открытом колесе — `J` (The Contractor, Brake Check), `L` (Lightbar, Hair Control, Brake Check) и `LS` / `G` (Game DeVIce).

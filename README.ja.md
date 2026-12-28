@@ -1,4 +1,4 @@
-# Omni Radio (v0.4.1)
+# Omni Radio (v0.4.2)
 
 [![CI](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml)
 [![Release](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/release.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/releases/latest)
@@ -31,7 +31,7 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --mods-dir /path/to/PengVIn/mods
 
 # バージョン指定インストール
-curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.1
+curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.2
 
 # アンインストール（.pengvin/ 内の設定・音量データは保持）
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --uninstall
@@ -45,6 +45,8 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
    ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
    ~/.local/share/PengVIn/mods/omni-radio/mod.toml
    ~/.local/share/PengVIn/mods/omni-radio/icon.svg
+   ~/.local/share/PengVIn/mods/omni-radio/LICENSE
+   ~/.local/share/PengVIn/mods/omni-radio/LICENSE-pengvin-mod
    ```
 3. **PengVIn ランチャー → Mods** で **`Omni Radio`** を有効化し、同梱の **`Radio volume`** と **`Spotify Radio`** は無効のままにしてください。
 
@@ -66,6 +68,7 @@ cargo build --release --locked
 # インストール
 install -Dm755 target/release/libomni_radio.so ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
 install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/omni-radio/
+install -Dm644 vendor-v1/pengvin-mod/LICENSE ~/.local/share/PengVIn/mods/omni-radio/LICENSE-pengvin-mod
 ```
 
 ---
@@ -87,7 +90,7 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 ## 対応プレーヤーとプリセット
 
-**`Pause → Settings → PengVIn → Mods → Omni Radio → Player Preset`** からリアルタイムに切り替え可能で、ラジオホイール上のステーション名も動的に更新されます。
+**`Pause → Settings → PengVIn → Mods → Omni Radio → Player Preset`** からリアルタイムに切り替え可能で、ラジオホイール上のステーション名も動的に更新されます（`Station Label Language` はデフォルト **`Auto / 自动 (System)`** で `LC_ALL` → `LC_MESSAGES` → `LANGUAGE` → `LANG` に従い `本地(...)` / `Local(...)` を切替）。
 
 | `Player Preset` | ゲーム内局名 | 説明 |
 | --- | --- | --- |
@@ -121,7 +124,7 @@ allow_any_https_artwork = false
 
 - **サービス名の確認:** `playerctl -l` で MPRIS サービス名を確認できます。未検出時は `<mods>/.pengvin/logs/omni-radio.log` に検出済み MPRIS 一覧と同一 PID の PipeWire ストリームが 1 回出力されます。
 - **`match_by_pid_only`:** プレーヤーが `Chromium` / `electron` / `ALSA plug-in` のような汎用的な PipeWire 名を使う場合、`true` にすると PID ツリー / 同一 Flatpak サンドボックス境界内で安全に紐付けます。
-- **`artwork_hosts`:** `file://` と主要な HTTPS CDN（QQ / NetEase / Apple / Kugou / Kuwo / Spotify）は標準対応。追加ドメインはカンマ区切りで指定でき、`allow_any_https_artwork = true` も可能です（リダイレクト禁止・4 MiB 上限・PNG/JPEG/WEBP 検証は維持）。
+- **`artwork_hosts`:** `file://` と主要な HTTPS CDN（QQ / NetEase / Apple / Kugou / Kuwo / Spotify）は標準対応。追加ドメインはカンマ区切りで指定でき、`allow_any_https_artwork = true` も可能です（`host.http` は HTTPS のみ最大 10 回リダイレクト可。4 MiB 上限・PNG/JPEG/WEBP 検証は維持）。
 
 ---
 
@@ -141,15 +144,18 @@ allow_any_https_artwork = false
 | --- | --- | --- | --- |
 | ネイティブ 低/中/高 段階切替 | `G` | `Y` | ラジオホイール表示中 |
 | 細かい音量ポップアップ表示 / 非表示 | **`F8`** *(変更可)* | **`LS`** *(変更可)* | ラジオホイール表示中かつ自局選択時（通常プレイ操作を奪いません） |
-| 音量調整 | `← / →`（`±1%`）、`Shift`（`±5%`） | 十字キー `← / →` または左スティック | 音量ポップアップ表示中 |
-| 確定して閉じる | `Enter` / `Esc` / トグルキー | `A` / `B` / トグルボタン | 音量ポップアップ表示中 |
-| 前の曲 / 次の曲 | **`J` / `L`** *(変更可)* | **`X` / `B`** *(デフォルト。`Skip Buttons (Pad)` で `LT/RT`、`UP/DN`、カスタム、無効へ変更可)* | ホイール表示中・自局選択中・電源 ON・ポップアップ非表示時 |
-| 再生 / 一時停止 | `Ctrl+Alt+K` | — | フォーカス中・非ポーズ・自局選択かつ電源 ON 時 |
-| 徒歩時ヘッドホン / ポータブルラジオ | `Ctrl+Shift+H` / `Ctrl+Shift+P` | — | フォーカス中かつ非ポーズ時 |
+| 音量調整 | `← / →`（`±1%`）、`Shift`（`±5%`） | 十字キー `← / →` または左スティック | 音量ポップアップ表示中（長押し中はホイールが閉じても維持、調整中のトースト重複なし） |
+| 確定して閉じる | `Enter` / `Esc` / トグルキー | `A` / `B` / トグルボタン | 即時終了、または無操作 **`3s`** で自動終了（ポーズ・フォーカス喪失時も即時終了） |
+| 前の曲 / 次の曲 | **`J` / `L`** *(変更可)* | **`X` / `B`** *(デフォルトは `Skip Buttons (Pad)` プリセットで管理: `X/B`、`LT/RT`、`UP/DN`、`Custom Action Binding`、無効。`PadChord` 非対応のため Actions のパッド欄は初期値未設定)* | ホイール表示中・自局選択中・電源 ON・ポップアップ非表示時 |
+| 再生 / 一時停止 | **`Ctrl+Alt+K`** *(変更可・キーボード専用)* | 無視 | フォーカス中・非ポーズ・自局選択かつ電源 ON 時（ポップアップ非表示） |
+| 徒歩時ヘッドホン / ポータブルラジオ | **`Ctrl+Shift+H` / `Ctrl+Shift+P`** *(変更可・キーボード専用)* | 無視 | フォーカス中かつ非ポーズ時（ホイール外でも動作）。オリジナルの `Spotify Radio` / `YTMusic Radio` と同じ**ソフト音声上書き**（3D ヘッドホン装着やゲーム内局切替は行いません） |
 
 ---
 
 ## 注意事項・クレジット
+
+- **`Reset Mod Defaults`** は Mod 側の設定（音量 `75%`・言語 `Auto`・プリセット `Auto (All MPRIS)`・パッド切替 `X / B`）を初期化します。Action キー割り当ては PengVIn 共有の `<mods>/.pengvin/hotkeys.toml` 管理のため（ABI にリセット API なし）、PengVIn の Hotkeys UI または `hotkeys.toml` の `[actions."omni-radio:*"]` 削除で戻してください。
+- PengVIn 設定メニューのラベル・説明はバイリンガル（`English / 中文`）です。ホスト ABI の制約によりメニュー文言の動的切替は不可で、ゲーム内オーバーレイの `Inter` フォントは CJK 非対応のためゲーム内メニューでは中国語部分が `?` になる場合があります（デスクトップランチャーでは正常表示）。ゲーム内ラジオ局名（`本地(...)` / `Local(...)`）はリアルタイム切替に対応します。
 
 - ゲインの二重適用や局の重複を防ぐため、同梱の **`Radio volume`** と **`Spotify Radio`** は無効のままにしてください。他の Mod がラジオ局を追加すると安全のため自動無効化されるため、ラジオ局を追加するすべての Mod（Nubston Radio Manager、Non-Stop-Pop、Yumi Co. Radio、PengFM、Skyline、Kerosene、YTMusic Radio、Custom Radio、Plaza Radio など）と競合します。
 - デフォルトのキー重複: `F8`（変更可）は ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer と重複し、ホイール表示中は `J`（The Contractor、Brake Check）、`L`（Lightbar、Hair Control、Brake Check）、`LS` / `G`（Game DeVIce）と重複します。

@@ -1,4 +1,4 @@
-# Omni Radio (v0.4.1)
+# Omni Radio (v0.4.2)
 
 [![CI](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/ci.yml)
 [![Release](https://github.com/AsrielXuwu/Omni-Radio/actions/workflows/release.yml/badge.svg)](https://github.com/AsrielXuwu/Omni-Radio/releases/latest)
@@ -31,7 +31,7 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --mods-dir /path/to/PengVIn/mods
 
 # 安装指定版本
-curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.1
+curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --version v0.4.2
 
 # 卸载（保留 .pengvin/ 下的配置与音量数据）
 curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/install.sh | sh -s -- --uninstall
@@ -45,6 +45,8 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
    ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
    ~/.local/share/PengVIn/mods/omni-radio/mod.toml
    ~/.local/share/PengVIn/mods/omni-radio/icon.svg
+   ~/.local/share/PengVIn/mods/omni-radio/LICENSE
+   ~/.local/share/PengVIn/mods/omni-radio/LICENSE-pengvin-mod
    ```
 3. 在 **PengVIn 启动器 → Mods** 中启用 **`Omni Radio`**，并保持内置 **`Radio volume`** 和 **`Spotify Radio`** 关闭。
 
@@ -66,6 +68,7 @@ cargo build --release --locked
 # 安装
 install -Dm755 target/release/libomni_radio.so ~/.local/share/PengVIn/mods/omni-radio/libomni_radio.so
 install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/omni-radio/
+install -Dm644 vendor-v1/pengvin-mod/LICENSE ~/.local/share/PengVIn/mods/omni-radio/LICENSE-pengvin-mod
 ```
 
 ---
@@ -87,7 +90,7 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 ## 支持播放器与预设
 
-在 **`暂停 → 设置 → PengVIn → Mods → Omni Radio → Player Preset`** 中直接切换，游戏内电台轮盘名称会动态更新：
+在 **`暂停 → 设置 → PengVIn → Mods → Omni Radio → Player Preset`** 中直接切换，游戏内电台轮盘名称会动态更新（中文模式为 `本地(...)`，英文模式为 `Local(...)`；**`Station Label Language`** 默认 **`Auto / 自动 (System)`**，自动按 `LC_ALL` → `LC_MESSAGES` → `LANGUAGE` → `LANG` 判断）：
 
 | `Player Preset` 选项 | 游戏内电台名称 | 说明 |
 | --- | --- | --- |
@@ -121,7 +124,7 @@ allow_any_https_artwork = false
 
 - **查包名技巧**：运行 `playerctl -l` 查看 MPRIS 服务名；或未匹配时直接查看 `<mods>/.pengvin/logs/omni-radio.log`，模组会自动打印一次当前检测到的 MPRIS 列表与同 PID 的 PipeWire 流信息。
 - **`match_by_pid_only`**：当目标播放器在 PipeWire 上报通用名（如 `Chromium` / `electron` / `ALSA plug-in`）时，设为 `true` 即可在严格 PID 进程树 / 同 Flatpak 沙盒边界内安全接管。
-- **`artwork_hosts`**：默认已内置 `file://` 及 QQ、网易云、Apple、酷狗、酷我、Spotify 常见 HTTPS 域名；如需其他域名可逗号分隔追加，或设 `allow_any_https_artwork = true`（仍保留禁重定向、4 MiB 大小上限与 PNG/JPEG/WEBP 格式校验）。
+- **`artwork_hosts`**：默认已内置 `file://` 及 QQ、网易云、Apple、酷狗、酷我、Spotify 常见 HTTPS 域名；如需其他域名可逗号分隔追加，或设 `allow_any_https_artwork = true`（`host.http` 仅允许最多 10 次纯 HTTPS 重定向；4 MiB 上限与 PNG/JPEG/WEBP 格式校验始终生效）。
 
 ---
 
@@ -141,15 +144,18 @@ allow_any_https_artwork = false
 | --- | --- | --- | --- |
 | 切换原生低/中/高档位 | `G` | `Y` | 打开电台轮盘时 |
 | 呼出 / 关闭精细音量面板 | **`F8`** *(可自定义)* | **`LS`（左摇杆按压）** *(可自定义)* | 打开电台轮盘且选中本电台时开启（不占用平时游玩按键） |
-| 精细调节音量 | `← / →`（`±1%`），`Shift`（`±5%`） | 十字键 `← / →` 或左摇杆左右 | 精细音量面板打开时 |
-| 确认并关闭面板 | `Enter` / `Esc` / 再按快捷键 | `A` / `B` / 再按快捷键 | 精细音量面板打开时 |
-| 上一首 / 下一首 | **`J` / `L`** *(可自定义)* | **`X` / `B`** *(默认，可在 `Skip Buttons (Pad)` 切换 `LT/RT`、`UP/DN`、自定义或关闭)* | 打开电台轮盘且选中本电台、开启且未打开音量面板时 |
-| 播放 / 暂停 | `Ctrl+Alt+K` | — | 窗口聚焦、未暂停且选中并开启本电台时 |
-| 步行耳机 / 便携收音机 | `Ctrl+Shift+H` / `Ctrl+Shift+P` | — | 窗口聚焦且未暂停时 |
+| 精细调节音量 | `← / →`（`±1%`），`Shift`（`±5%`） | 十字键 `← / →` 或左摇杆左右 | 精细音量面板打开时（按住方向键期间即使底层轮盘关闭也不会踢出弹窗，调整中不闪现提示条） |
+| 确认并关闭面板 | `Enter` / `Esc` / 再按快捷键 | `A` / `B` / 再按快捷键 | 立即关闭；无操作 **`3s`** 后自动关闭（暂停/失焦也立即关闭） |
+| 上一首 / 下一首 | **`J` / `L`** *(可自定义)* | **`X` / `B`** *(默认由 `Skip Buttons (Pad)` 预设控制：`X/B`、`LT/RT`、`UP/DN`、`Custom Action Binding` 或关闭；Actions 手柄栏默认未绑定，因 `PadChord` 仅支持数字按键)* | 打开电台轮盘且选中本电台、开启且未打开音量面板时 |
+| 播放 / 暂停 | **`Ctrl+Alt+K`** *(可自定义，仅键盘)* | 忽略 | 窗口聚焦、未暂停且选中并开启本电台时（未开音量面板） |
+| 步行耳机 / 便携收音机 | **`Ctrl+Shift+H` / `Ctrl+Shift+P`** *(可自定义，仅键盘)* | 忽略 | 窗口聚焦且未暂停时（非轮盘内可用）。与原版 `Spotify Radio` / `YTMusic Radio` 一致的**软件音频覆盖**（不会佩戴 3D 耳机模型或切换游戏电台索引） |
 
 ---
 
 ## 使用提示 & 致谢
+
+- **`Reset Mod Defaults / 恢复默认设置`** 会将本模组自有设置恢复默认（音量 `75%`、语言 `Auto`、预设 `Auto (All MPRIS)`、手柄切歌预设 `X / B`）。快捷键绑定由 PengVIn 宿主共享文件 `<mods>/.pengvin/hotkeys.toml` 管理（ABI 未提供 `reset_binding` 接口），重置快捷键请在 PengVIn Hotkeys 界面操作或删除 `hotkeys.toml` 中的 `[actions."omni-radio:*"]` 段落。
+- PengVIn 模组菜单中的选项与说明已改为中英双语（`English / 中文`）。受限于宿主 `ConfigApi` / `ActionsApi` 仅在启动时注册一次且游戏内叠加层字体（`Inter`）不含 CJK 字形，游戏内菜单中中文部分可能显示为 `?`，桌面启动器中可正常显示双语；游戏原生电台名称（`本地(...)` / `Local(...)`）使用游戏自带字体，支持实时切换。
 
 - 请保持内置 **`Radio volume`** 和 **`Spotify Radio`** 关闭，避免原生电台双重增益或重复电台。由于本模组在电台注册表数量变化时会主动禁用，它与**任何添加电台的模组**存在冲突（如 Nubston Radio Manager、Non-Stop-Pop、Yumi Co. Radio、PengFM、Skyline、Kerosene、YTMusic Radio、Custom Radio、Plaza Radio）。
 - 默认键位重叠：`F8`（可改绑）与 ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer 重叠；仅轮盘内生效的按键与 `J`（The Contractor、Brake Check）、`L`（Lightbar、Hair Control、Brake Check）、`LS` / `G`（Game DeVIce）重叠。

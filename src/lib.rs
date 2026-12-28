@@ -38,6 +38,10 @@ const KEY_EDGE_WINDOW_NS: u64 = 250_000_000;
 static PLAY_PAUSE_ACTION: AtomicU32 = AtomicU32::new(0);
 static HEADPHONES_ACTION: AtomicU32 = AtomicU32::new(0);
 static PORTABLE_ACTION: AtomicU32 = AtomicU32::new(0);
+static VOLUME_CFG_ID: AtomicU32 = AtomicU32::new(0);
+static LANG_CFG_ID: AtomicU32 = AtomicU32::new(0);
+static PRESET_CFG_ID: AtomicU32 = AtomicU32::new(0);
+static SKIP_MODE_CFG_ID: AtomicU32 = AtomicU32::new(0);
 static RECENT_KEY_EDGES: Mutex<[(u8, u8, u64); 8]> = Mutex::new([(0, 0, 0); 8]);
 static RECENT_KEY_CURSOR: AtomicU32 = AtomicU32::new(0);
 
@@ -227,6 +231,36 @@ unsafe extern "C" fn on_language_changed(_user: usize, _id: u32, index: u32) {
     });
 }
 
+unsafe extern "C" fn on_reset_defaults(_user: usize, _id: u32) {
+    let _ = std::panic::catch_unwind(|| {
+        let Some(s) = SERVICES.get() else {
+            return;
+        };
+        let cfg = s.host.config();
+        let vol_id = VOLUME_CFG_ID.load(Ordering::Relaxed);
+        let lang_id = LANG_CFG_ID.load(Ordering::Relaxed);
+        let preset_id = PRESET_CFG_ID.load(Ordering::Relaxed);
+        let skip_id = SKIP_MODE_CFG_ID.load(Ordering::Relaxed);
+        if vol_id != 0 {
+            let _ = cfg.set_int(vol_id, i64::from(volume::PRESET_MEDIUM));
+        }
+        if lang_id != 0 {
+            let _ = cfg.set_choice(lang_id, player::LANG_AUTO);
+        }
+        if preset_id != 0 {
+            let _ = cfg.set_choice(preset_id, player::DEFAULT_PRESET_INDEX);
+        }
+        if skip_id != 0 {
+            let _ = cfg.set_choice(skip_id, 0);
+        }
+        volume::set_from_config(i64::from(volume::PRESET_MEDIUM));
+        player::set_label_language(player::LANG_AUTO);
+        let _ = player::set_preset(player::DEFAULT_PRESET_INDEX);
+        skip::set_pad_mode(0);
+        s.log("Omni Radio: mod defaults restored (volume=75%, lang=Auto, preset=Auto All, skip_pad=X/B); reset keybinds in PengVIn Hotkeys UI / hotkeys.toml");
+    });
+}
+
 fn record_key_edge(vk: u8, modifiers: u8, at: u64) {
     let idx = (RECENT_KEY_CURSOR.fetch_add(1, Ordering::Relaxed) as usize) % 8;
     let mut edges = RECENT_KEY_EDGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -374,6 +408,7 @@ impl NativeMod for OmniRadio {
             Some(on_volume_config_changed),
             0,
         ) {
+            VOLUME_CFG_ID.store(cfg_id, Ordering::Relaxed);
             volume::bind_config_id(cfg_id);
         }
         if let Some(lang_id) = host.config().register_choice(
@@ -385,6 +420,7 @@ impl NativeMod for OmniRadio {
             Some(on_language_changed),
             0,
         ) {
+            LANG_CFG_ID.store(lang_id, Ordering::Relaxed);
             player::set_label_language(host.config().get_choice(lang_id));
         }
         if let Some(preset_id) = host.config().register_choice(
@@ -396,6 +432,7 @@ impl NativeMod for OmniRadio {
             Some(on_player_preset_changed),
             0,
         ) {
+            PRESET_CFG_ID.store(preset_id, Ordering::Relaxed);
             let saved = host.config().get_choice(preset_id);
             let _ = player::set_preset(saved);
         }
@@ -429,8 +466,16 @@ impl NativeMod for OmniRadio {
             Some(on_skip_pad_mode_changed),
             0,
         ) {
+            SKIP_MODE_CFG_ID.store(skip_mode_id, Ordering::Relaxed);
             skip::set_pad_mode(host.config().get_choice(skip_mode_id));
         }
+        let _ = host.config().register_button(
+            "reset_defaults",
+            "Reset Mod Defaults / 恢复默认设置",
+            "Restore volume (75%), language (Auto), preset (Auto All MPRIS), and pad skip (X/B). Action keybinds are host-owned; reset them in PengVIn Hotkeys UI or remove [actions.\"omni-radio:*\"] in hotkeys.toml. / 恢复音量、语言、预设与手柄切歌预设为默认；快捷键绑定由 PengVIn 宿主管理，请在 Hotkeys 界面或 hotkeys.toml 重置。",
+            on_reset_defaults,
+            0,
+        );
         if let Some(id) = host
             .actions()
             .action("play-pause", "Play / Pause (Keyboard Only) / 播放暂停（仅键盘）")
@@ -444,7 +489,7 @@ impl NativeMod for OmniRadio {
         if let Some(id) = host
             .actions()
             .action("headphones", "Headphones (On Foot, Keyboard Only) / 步行耳机（仅键盘）")
-            .description("Keyboard only (gamepad bindings ignored). On foot, focused + unpaused (works outside radio wheel). Default: Ctrl+Shift+H. / 仅响应键盘，忽略手柄绑定；步行聚焦未暂停时生效（非轮盘内可用）。")
+            .description("Keyboard only (gamepad ignored). Software headphone audio override on foot (matches original Spotify Radio; does NOT equip the 3D headphone prop or change station index). Default: Ctrl+Shift+H. / 仅键盘；原版软件音频覆盖，不会佩戴 3D 耳机或切换游戏电台索引。")
             .default_key(KeyChord::new(VK_H, MOD_CTRL | MOD_SHIFT))
             .consume(false)
             .on_trigger(on_headphones_action, 0)
@@ -454,7 +499,7 @@ impl NativeMod for OmniRadio {
         if let Some(id) = host
             .actions()
             .action("portable-radio", "Portable Radio (On Foot, Keyboard Only) / 便携收音机（仅键盘）")
-            .description("Keyboard only (gamepad bindings ignored). On foot, focused + unpaused (works outside radio wheel). Default: Ctrl+Shift+P. / 仅响应键盘，忽略手柄绑定；步行聚焦未暂停时生效（非轮盘内可用）。")
+            .description("Keyboard only (gamepad ignored). Software portable audio override on foot (matches original Spotify Radio; does NOT spawn a portable radio or change station index). Default: Ctrl+Shift+P. / 仅键盘；原版软件音频覆盖，不会掏出便携收音机或切换游戏电台索引。")
             .default_key(KeyChord::new(VK_P, MOD_CTRL | MOD_SHIFT))
             .consume(false)
             .on_trigger(on_portable_radio_action, 0)
