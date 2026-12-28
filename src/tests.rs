@@ -289,3 +289,18 @@ fn unlock(s: &Services, slot: usize, destination: usize) {
         &(s.u32(MANAGER + 0x964).unwrap() + 1).to_le_bytes(),
     );
 }
+
+#[test]
+fn recent_key_edge_enforces_exact_chord_and_window() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    *RECENT_KEY_EDGES.lock().unwrap() = [(0, 0, 0); 8];
+    let chord = KeyChord::new(VK_H, MOD_CTRL | MOD_SHIFT);
+    let wrong_mod = KeyChord::new(VK_H, MOD_CTRL);
+    let base_ns = 1_000_000_000u64;
+
+    record_key_edge(VK_H, MOD_CTRL | MOD_SHIFT, base_ns);
+    assert!(has_recent_key_edge(chord, base_ns + 50_000_000));
+    assert!(!has_recent_key_edge(wrong_mod, base_ns + 50_000_000));
+    assert!(!has_recent_key_edge(chord, base_ns + KEY_EDGE_WINDOW_NS + 1));
+    assert!(!has_recent_key_edge(KeyChord::new(VK_K, MOD_CTRL | MOD_ALT), base_ns));
+}

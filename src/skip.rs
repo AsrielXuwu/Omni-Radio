@@ -14,11 +14,11 @@ pub const CAP_PREV: u8 = 2;
 pub const CAP_NEXT: u8 = 4;
 
 pub const PAD_MODE_LABELS: [&str; 5] = [
-    "X / B (Default)",
-    "LT / RT",
-    "D-Pad Up / Down",
-    "Custom Action Binding",
-    "Disabled (Keyboard Only)",
+    "X / B (Default / 默认)",
+    "LT / RT (Triggers / 扳机)",
+    "D-Pad Up / Down (十字键上下)",
+    "Custom Action Binding / 自定义绑定",
+    "Disabled (Keyboard Only / 仅键盘)",
 ];
 
 const MODE_XB: u8 = 0;

@@ -25,9 +25,21 @@ use pengvin_mod::{
 use std::{
     ffi::{CStr, CString},
     path::PathBuf,
-    sync::{Arc, Condvar, Mutex, OnceLock, RwLock, atomic::Ordering},
+    sync::{
+        Arc, Condvar, Mutex, OnceLock, RwLock,
+        atomic::{AtomicU32, Ordering},
+    },
     thread::JoinHandle,
 };
+
+const MOD_MASK: u8 = MOD_CTRL | MOD_SHIFT | MOD_ALT;
+const KEY_EDGE_WINDOW_NS: u64 = 250_000_000;
+
+static PLAY_PAUSE_ACTION: AtomicU32 = AtomicU32::new(0);
+static HEADPHONES_ACTION: AtomicU32 = AtomicU32::new(0);
+static PORTABLE_ACTION: AtomicU32 = AtomicU32::new(0);
+static RECENT_KEY_EDGES: Mutex<[(u8, u8, u64); 8]> = Mutex::new([(0, 0, 0); 8]);
+static RECENT_KEY_CURSOR: AtomicU32 = AtomicU32::new(0);
 
 pub struct Services {
     pub host: Host,
@@ -215,6 +227,50 @@ unsafe extern "C" fn on_language_changed(_user: usize, _id: u32, index: u32) {
     });
 }
 
+fn record_key_edge(vk: u8, modifiers: u8, at: u64) {
+    let idx = (RECENT_KEY_CURSOR.fetch_add(1, Ordering::Relaxed) as usize) % 8;
+    let mut edges = RECENT_KEY_EDGES.lock().unwrap_or_else(|e| e.into_inner());
+    edges[idx] = (vk, modifiers & MOD_MASK, at);
+}
+
+fn has_recent_key_edge(chord: KeyChord, at: u64) -> bool {
+    let edges = RECENT_KEY_EDGES.lock().unwrap_or_else(|e| e.into_inner());
+    edges.iter().any(|&(vk, mods, ts)| {
+        vk == chord.vk
+            && mods == (chord.modifiers & MOD_MASK)
+            && ts != 0
+            && at >= ts
+            && at - ts <= KEY_EDGE_WINDOW_NS
+    })
+}
+
+fn is_keyboard_action_triggered(id_slot: &AtomicU32) -> bool {
+    let Some(s) = SERVICES.get() else {
+        return false;
+    };
+    let id = id_slot.load(Ordering::Relaxed);
+    if id == 0 {
+        return false;
+    }
+    let Some((key, _pad)) = s.host.actions_ext().get_binding(id) else {
+        return false;
+    };
+    if !key.is_bound() {
+        return false;
+    }
+    if has_recent_key_edge(key, now()) {
+        return true;
+    }
+    let inp = s.host.input();
+    let ctrl_ok = key.modifiers & MOD_CTRL == 0
+        || [0x11, 0xa2, 0xa3].iter().any(|&vk| inp.is_key_down(vk));
+    let shift_ok = key.modifiers & MOD_SHIFT == 0
+        || [0x10, 0xa0, 0xa1].iter().any(|&vk| inp.is_key_down(vk));
+    let alt_ok = key.modifiers & MOD_ALT == 0
+        || [0x12, 0xa4, 0xa5].iter().any(|&vk| inp.is_key_down(vk));
+    inp.is_key_down(key.vk) && ctrl_ok && shift_ok && alt_ok
+}
+
 fn push_input_command(command: u32) {
     if let Some(i) = INPUT.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         i.push_command(command, now());
@@ -223,19 +279,25 @@ fn push_input_command(command: u32) {
 
 unsafe extern "C" fn on_play_pause_action(_user: usize, _id: u32) {
     let _ = std::panic::catch_unwind(|| {
-        push_input_command(3);
+        if is_keyboard_action_triggered(&PLAY_PAUSE_ACTION) {
+            push_input_command(3);
+        }
     });
 }
 
 unsafe extern "C" fn on_headphones_action(_user: usize, _id: u32) {
     let _ = std::panic::catch_unwind(|| {
-        push_input_command(6);
+        if is_keyboard_action_triggered(&HEADPHONES_ACTION) {
+            push_input_command(6);
+        }
     });
 }
 
 unsafe extern "C" fn on_portable_radio_action(_user: usize, _id: u32) {
     let _ = std::panic::catch_unwind(|| {
-        push_input_command(7);
+        if is_keyboard_action_triggered(&PORTABLE_ACTION) {
+            push_input_command(7);
+        }
     });
 }
 
@@ -294,8 +356,8 @@ impl NativeMod for OmniRadio {
     fn register(&self, host: Host) -> Result<(), String> {
         let _ = host
             .actions()
-            .action("volume-popup", "Volume Popup (Wheel Open)")
-            .description("Wheel open + Omni Radio selected. Default: F8 / LS. L/R +/-1%, Shift +/-5%, D-Pad/Left Stick; A/B/Enter/Esc closes immediately or auto-closes after 3s idle.")
+            .action("volume-popup", "Volume Popup (Wheel Open) / 精细音量面板（轮盘内）")
+            .description("Wheel open + Omni Radio selected. Default: F8 / LS. L/R +/-1%, Shift +/-5%, D-Pad/Left Stick; A/B/Enter/Esc closes or 3s idle auto-close. / 打开电台轮盘且选中本电台时可用；默认 F8/LS；左右微调，3秒无操作自动关闭。")
             .default_key(KeyChord::key(VK_F8))
             .default_pad(PadChord::new(PAD_LEFT_THUMB))
             .consume(false)
@@ -303,8 +365,8 @@ impl NativeMod for OmniRadio {
 
         if let Some(cfg_id) = host.config().register_int(
             "volume_percent",
-            "Omni Radio Volume (%)",
-            "Independent DSP volume percentage for Omni Radio (0-100%). Does not affect native stations or player sliders.",
+            "Omni Radio Volume (%) / Omni 音量 (%)",
+            "Independent DSP volume percentage (0-100%) for Omni Radio only. / 仅作用于 Omni 电台的独立 DSP 音量百分比（不影响游戏电台或播放器滑块）。",
             i64::from(volume::percent()),
             0,
             100,
@@ -316,10 +378,10 @@ impl NativeMod for OmniRadio {
         }
         if let Some(lang_id) = host.config().register_choice(
             "station_label_lang",
-            "Station Label Language",
-            "Live-switches the in-title radio wheel station label between Local(...) and Chinese (zh-CN). PengVIn Mods menu text stays English due to host ABI/font limits.",
+            "Station Label Language / 电台名称语言",
+            "Live-switches in-title radio wheel station label (Local(...) / 本地(...)). Auto follows system LC_ALL/LC_MESSAGES/LANGUAGE/LANG. / 实时切换游戏原生电台名称；Auto 自动跟随系统语言。",
             &player::LANG_LABELS,
-            player::LANG_ZH,
+            player::LANG_AUTO,
             Some(on_language_changed),
             0,
         ) {
@@ -327,8 +389,8 @@ impl NativeMod for OmniRadio {
         }
         if let Some(preset_id) = host.config().register_choice(
             "player_preset",
-            "Player Preset",
-            "Select which MPRIS player to route (use Custom with data/omni-radio/player.conf for any other player).",
+            "Player Preset / 播放器预设",
+            "Select MPRIS player preset (use Custom with data/omni-radio/player.conf for others). / 选择 MPRIS 播放器预设，其他播放器请选 Custom 并编辑 player.conf。",
             &player::PRESET_LABELS,
             0,
             Some(on_player_preset_changed),
@@ -341,29 +403,29 @@ impl NativeMod for OmniRadio {
         }
         let _ = host.config().register_button(
             "player_reload",
-            "Reload Player Config",
-            "Reload player.conf and reconnect MPRIS/PipeWire without restarting the game.",
+            "Reload Player Config / 重载播放器配置",
+            "Hot-reload player.conf and reconnect MPRIS/PipeWire without restarting. / 无需重启游戏，热重载 player.conf 并重连音频路由。",
             on_player_reload,
             0,
         );
         let _ = host
             .actions()
-            .action("prev-track", "Previous Track (Wheel Open)")
-            .description("Wheel open + Omni Radio selected & powered (popup closed). Default key: J. Pad preset (X/B, LT/RT, D-Pad) is set in Skip Buttons (Pad); pad here applies only to Custom Action Binding.")
+            .action("prev-track", "Previous Track (Wheel Open) / 上一首（轮盘内）")
+            .description("Wheel open + Omni Radio selected & powered (popup closed). Default key: J. Pad preset is set in Skip Buttons (Pad); pad here applies only to Custom Action Binding. / 轮盘打开且选中本电台时生效；默认键 J，手柄预设请在下方 Skip Buttons (Pad) 选择。")
             .default_key(KeyChord::key(VK_J))
             .consume(false)
             .on_trigger(on_prev_track_action, 0);
         let _ = host
             .actions()
-            .action("next-track", "Next Track (Wheel Open)")
-            .description("Wheel open + Omni Radio selected & powered (popup closed). Default key: L. Pad preset (X/B, LT/RT, D-Pad) is set in Skip Buttons (Pad); pad here applies only to Custom Action Binding.")
+            .action("next-track", "Next Track (Wheel Open) / 下一首（轮盘内）")
+            .description("Wheel open + Omni Radio selected & powered (popup closed). Default key: L. Pad preset is set in Skip Buttons (Pad); pad here applies only to Custom Action Binding. / 轮盘打开且选中本电台时生效；默认键 L，手柄预设请在下方 Skip Buttons (Pad) 选择。")
             .default_key(KeyChord::key(VK_L))
             .consume(false)
             .on_trigger(on_next_track_action, 0);
         if let Some(skip_mode_id) = host.config().register_choice(
             "skip_pad_mode",
-            "Skip Buttons (Pad)",
-            "Wheel open + Omni Radio selected & powered (non-consuming). X=Prev/B=Next, LT=Prev/RT=Next, Up=Prev/Down=Next, Custom Action Binding (uses pad bound on Prev/Next actions above; LT/RT requires this preset), or Disabled.",
+            "Skip Buttons (Pad) / 切歌按键预设（手柄）",
+            "Wheel open + Omni Radio selected & powered (non-consuming). X=Prev/B=Next, LT=Prev/RT=Next, Up=Prev/Down=Next, Custom Action Binding, or Disabled. / 轮盘内非阻塞切歌预设（LT/RT 需在此处选择）。",
             &skip::PAD_MODE_LABELS,
             0,
             Some(on_skip_pad_mode_changed),
@@ -371,27 +433,36 @@ impl NativeMod for OmniRadio {
         ) {
             skip::set_pad_mode(host.config().get_choice(skip_mode_id));
         }
-        let _ = host
+        if let Some(id) = host
             .actions()
-            .action("play-pause", "Play / Pause (Station Active)")
-            .description("Toggle player playback while focused, unpaused, and Omni Radio is selected and powered (popup closed). Default: Ctrl+Alt+K.")
+            .action("play-pause", "Play / Pause (Keyboard Only) / 播放暂停（仅键盘）")
+            .description("Keyboard only (gamepad bindings ignored). Focused + unpaused + Omni Radio selected & powered (popup closed). Default: Ctrl+Alt+K. / 仅响应键盘，忽略手柄绑定；窗口聚焦、未暂停且选中开启本电台时生效。")
             .default_key(KeyChord::new(VK_K, MOD_CTRL | MOD_ALT))
             .consume(false)
-            .on_trigger(on_play_pause_action, 0);
-        let _ = host
+            .on_trigger(on_play_pause_action, 0)
+        {
+            PLAY_PAUSE_ACTION.store(id, Ordering::Relaxed);
+        }
+        if let Some(id) = host
             .actions()
-            .action("headphones", "Headphones Toggle (On Foot)")
-            .description("Toggle headphones radio on foot while focused and unpaused (works outside the radio wheel). Default: Ctrl+Shift+H.")
+            .action("headphones", "Headphones (On Foot, Keyboard Only) / 步行耳机（仅键盘）")
+            .description("Keyboard only (gamepad bindings ignored). On foot, focused + unpaused (works outside radio wheel). Default: Ctrl+Shift+H. / 仅响应键盘，忽略手柄绑定；步行聚焦未暂停时生效（非轮盘内可用）。")
             .default_key(KeyChord::new(VK_H, MOD_CTRL | MOD_SHIFT))
             .consume(false)
-            .on_trigger(on_headphones_action, 0);
-        let _ = host
+            .on_trigger(on_headphones_action, 0)
+        {
+            HEADPHONES_ACTION.store(id, Ordering::Relaxed);
+        }
+        if let Some(id) = host
             .actions()
-            .action("portable-radio", "Portable Radio Toggle (On Foot)")
-            .description("Toggle portable radio on foot while focused and unpaused (works outside the radio wheel). Default: Ctrl+Shift+P.")
+            .action("portable-radio", "Portable Radio (On Foot, Keyboard Only) / 便携收音机（仅键盘）")
+            .description("Keyboard only (gamepad bindings ignored). On foot, focused + unpaused (works outside radio wheel). Default: Ctrl+Shift+P. / 仅响应键盘，忽略手柄绑定；步行聚焦未暂停时生效（非轮盘内可用）。")
             .default_key(KeyChord::new(VK_P, MOD_CTRL | MOD_SHIFT))
             .consume(false)
-            .on_trigger(on_portable_radio_action, 0);
+            .on_trigger(on_portable_radio_action, 0)
+        {
+            PORTABLE_ACTION.store(id, Ordering::Relaxed);
+        }
         Ok(())
     }
 
@@ -411,6 +482,9 @@ impl NativeMod for OmniRadio {
         };
         if !s.in_view() {
             return false;
+        }
+        if down {
+            record_key_edge(vk, modifiers, now());
         }
         volume::on_key(Some(s), vk, down, modifiers)
     }

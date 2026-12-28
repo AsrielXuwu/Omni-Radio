@@ -26,9 +26,14 @@ pub const PRESET_LABELS: [&str; 7] = [
     "Custom (player.conf)",
 ];
 
-pub const LANG_LABELS: [&str; 2] = ["English", "Chinese (zh-CN)"];
-pub const LANG_EN: u32 = 0;
-pub const LANG_ZH: u32 = 1;
+pub const LANG_LABELS: [&str; 3] = [
+    "Auto / 自动 (System)",
+    "English",
+    "Chinese (zh-CN) / 简体中文",
+];
+pub const LANG_AUTO: u32 = 0;
+pub const LANG_EN: u32 = 1;
+pub const LANG_ZH: u32 = 2;
 
 pub const DISPLAY_NAMES_EN_NUL: [&[u8]; 7] = [
     b"Local(Folia)\0",
@@ -50,7 +55,35 @@ pub const DISPLAY_NAMES_ZH_NUL: [&[u8]; 7] = [
     "本地(Custom)\0".as_bytes(),
 ];
 
-static LABEL_LANG: AtomicU32 = AtomicU32::new(LANG_ZH);
+static LABEL_LANG: AtomicU32 = AtomicU32::new(LANG_AUTO);
+static SYSTEM_IS_ZH: AtomicU32 = AtomicU32::new(u32::MAX);
+
+fn is_zh_locale_value(value: &str) -> bool {
+    let v = value.trim().to_ascii_lowercase();
+    !v.is_empty() && v != "c" && v != "posix" && (v == "zh" || v.starts_with("zh_") || v.starts_with("zh-"))
+}
+
+fn detect_system_is_zh() -> bool {
+    for key in ["LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"] {
+        if let Ok(val) = std::env::var(key) {
+            let first = val.split(':').next().unwrap_or("").trim();
+            if !first.is_empty() {
+                return is_zh_locale_value(first);
+            }
+        }
+    }
+    false
+}
+
+fn resolved_system_is_zh() -> bool {
+    let cached = SYSTEM_IS_ZH.load(Ordering::Relaxed);
+    if cached != u32::MAX {
+        return cached != 0;
+    }
+    let zh = detect_system_is_zh();
+    SYSTEM_IS_ZH.store(u32::from(zh), Ordering::Relaxed);
+    zh
+}
 
 pub fn set_label_language(index: u32) {
     let clamped = index.min(LANG_ZH);
@@ -58,7 +91,11 @@ pub fn set_label_language(index: u32) {
 }
 
 pub fn label_language() -> usize {
-    (LABEL_LANG.load(Ordering::Relaxed) as usize).min(1)
+    match LABEL_LANG.load(Ordering::Relaxed) {
+        LANG_EN => 0,
+        LANG_ZH => 1,
+        _ => usize::from(resolved_system_is_zh()),
+    }
 }
 
 pub fn preset_index() -> usize {
@@ -66,7 +103,7 @@ pub fn preset_index() -> usize {
 }
 
 pub fn display_names_for_lang(lang: usize) -> &'static [&'static [u8]; 7] {
-    if lang == LANG_EN as usize {
+    if lang == 0 {
         &DISPLAY_NAMES_EN_NUL
     } else {
         &DISPLAY_NAMES_ZH_NUL
@@ -498,20 +535,26 @@ mod tests {
         assert!(!auto_all.exclude_browsers);
         assert!(auto_all.match_by_pid_only);
 
-        assert_eq!(station_display_str_for(LANG_ZH as usize, 0), "本地(Folia)");
-        assert_eq!(station_display_str_for(LANG_ZH as usize, 1), "本地(YAQMC)");
-        assert_eq!(station_display_str_for(LANG_ZH as usize, 2), "本地(Quaver Music)");
-        assert_eq!(station_display_str_for(LANG_ZH as usize, 3), "本地(Lilt)");
-        assert_eq!(station_display_str_for(LANG_ZH as usize, 4), "本地(Auto No Web)");
-        assert_eq!(station_display_str_for(LANG_ZH as usize, 5), "本地(Auto ALL)");
-        assert_eq!(station_display_str_for(LANG_ZH as usize, 6), "本地(Custom)");
-        assert_eq!(station_display_str_for(LANG_EN as usize, 0), "Local(Folia)");
-        assert_eq!(station_display_str_for(LANG_EN as usize, 1), "Local(YAQMC)");
-        assert_eq!(station_display_str_for(LANG_EN as usize, 2), "Local(Quaver Music)");
-        assert_eq!(station_display_str_for(LANG_EN as usize, 3), "Local(Lilt)");
-        assert_eq!(station_display_str_for(LANG_EN as usize, 4), "Local(Auto No Web)");
-        assert_eq!(station_display_str_for(LANG_EN as usize, 5), "Local(Auto ALL)");
-        assert_eq!(station_display_str_for(LANG_EN as usize, 6), "Local(Custom)");
+        assert_eq!(station_display_str_for(1, 0), "本地(Folia)");
+        assert_eq!(station_display_str_for(1, 1), "本地(YAQMC)");
+        assert_eq!(station_display_str_for(1, 2), "本地(Quaver Music)");
+        assert_eq!(station_display_str_for(1, 3), "本地(Lilt)");
+        assert_eq!(station_display_str_for(1, 4), "本地(Auto No Web)");
+        assert_eq!(station_display_str_for(1, 5), "本地(Auto ALL)");
+        assert_eq!(station_display_str_for(1, 6), "本地(Custom)");
+        assert_eq!(station_display_str_for(0, 0), "Local(Folia)");
+        assert_eq!(station_display_str_for(0, 1), "Local(YAQMC)");
+        assert_eq!(station_display_str_for(0, 2), "Local(Quaver Music)");
+        assert_eq!(station_display_str_for(0, 3), "Local(Lilt)");
+        assert_eq!(station_display_str_for(0, 4), "Local(Auto No Web)");
+        assert_eq!(station_display_str_for(0, 5), "Local(Auto ALL)");
+        assert_eq!(station_display_str_for(0, 6), "Local(Custom)");
+        assert!(is_zh_locale_value("zh_CN.UTF-8"));
+        assert!(is_zh_locale_value("zh-Hans"));
+        assert!(is_zh_locale_value("zh"));
+        assert!(!is_zh_locale_value("en_US.UTF-8"));
+        assert!(!is_zh_locale_value("ja_JP.UTF-8"));
+        assert!(!is_zh_locale_value("C"));
         assert!(is_station_label(b"Folia\0"));
         assert!(is_station_label("本地(Auto No Web)\0".as_bytes()));
         assert!(is_station_label("本地(Auto ALL)\0".as_bytes()));
