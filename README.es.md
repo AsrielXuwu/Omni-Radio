@@ -91,12 +91,12 @@ Cambia de preajuste en vivo desde **`Pausa → Ajustes → PengVIn → Mods → 
 
 | `Player Preset` | Etiqueta en juego | Descripción |
 | --- | --- | --- |
-| `Folia` *(predeterminado)* | `本地(Folia)` | `chthollyphile/folia-major` (todas las fuentes integradas: QQ Music, Apple Music, Kugou, Bodian, YouTube Music, Spotify, fnMusic, LX) |
+| `Folia` | `本地(Folia)` | `chthollyphile/folia-major` (todas las fuentes integradas: QQ Music, Apple Music, Kugou, Bodian, YouTube Music, Spotify, fnMusic, LX) |
 | `YAQMC` | `本地(YAQMC)` | `YAQMC/YAQMC` cliente de terceros para QQ Music (MPRIS 2.2 nativo) |
 | `Quaver Music` | `本地(Quaver Music)` | `Team-Quaver/quaver-music` |
 | `Lilt` | `本地(Lilt)` | `Amamiya23/Lilt` |
 | `Auto (Exclude Browsers)` | `本地(Auto No Web)` | Detecta cualquier reproductor MPRIS excluyendo navegadores (Chrome/Firefox/Edge, etc.; conserva apps de música en Electron) |
-| `Auto (All MPRIS)` | `本地(Auto ALL)` | Detecta cualquier reproductor MPRIS, incluidos navegadores |
+| `Auto (All MPRIS)` *(predeterminado)* | `本地(Auto ALL)` | Detecta cualquier reproductor MPRIS, incluidos navegadores |
 | `Custom (player.conf)` | `本地(Custom)` | Carga reglas personalizadas desde `player.conf` |
 
 ---

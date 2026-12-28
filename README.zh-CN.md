@@ -91,12 +91,12 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 | `Player Preset` 选项 | 游戏内电台名称 | 说明 |
 | --- | --- | --- |
-| `Folia` *(默认)* | `本地(Folia)` | `chthollyphile/folia-major`（支持全部内置音源：QQ 音乐、Apple Music、酷狗、波点、YouTube Music、Spotify、飞牛音乐、LX 音源） |
+| `Folia` | `本地(Folia)` | `chthollyphile/folia-major`（支持全部内置音源：QQ 音乐、Apple Music、酷狗、波点、YouTube Music、Spotify、飞牛音乐、LX 音源） |
 | `YAQMC` | `本地(YAQMC)` | `YAQMC/YAQMC` 第三方 QQ 音乐客户端（原生 MPRIS 2.2） |
 | `Quaver Music` | `本地(Quaver Music)` | `Team-Quaver/quaver-music` |
 | `Lilt` | `本地(Lilt)` | `Amamiya23/Lilt` |
 | `Auto (Exclude Browsers)` | `本地(Auto No Web)` | 自动捕获任意 MPRIS 播放器；排除 Chrome/Firefox/Edge 等浏览器（保留 `Identity` 为音乐应用的 Electron 播放器） |
-| `Auto (All MPRIS)` | `本地(Auto ALL)` | 不排除浏览器，捕获任意 MPRIS 播放器 |
+| `Auto (All MPRIS)` *(默认)* | `本地(Auto ALL)` | 不排除浏览器，捕获任意 MPRIS 播放器 |
 | `Custom (player.conf)` | `本地(Custom)` | 读取自定义配置文件，支持任意支持 MPRIS 的播放器 |
 
 ---

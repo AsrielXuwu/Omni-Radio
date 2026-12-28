@@ -91,12 +91,12 @@ Switch presets live under **`Pause → Settings → PengVIn → Mods → Omni Ra
 
 | `Player Preset` | In-Game Station Label | Description |
 | --- | --- | --- |
-| `Folia` *(default)* | `本地(Folia)` | `chthollyphile/folia-major` (supports all built-in sources: QQ Music, Apple Music, Kugou, Bodian, YouTube Music, Spotify, fnMusic, LX sources) |
+| `Folia` | `本地(Folia)` | `chthollyphile/folia-major` (supports all built-in sources: QQ Music, Apple Music, Kugou, Bodian, YouTube Music, Spotify, fnMusic, LX sources) |
 | `YAQMC` | `本地(YAQMC)` | `YAQMC/YAQMC` third-party QQ Music client (native MPRIS 2.2) |
 | `Quaver Music` | `本地(Quaver Music)` | `Team-Quaver/quaver-music` |
 | `Lilt` | `本地(Lilt)` | `Amamiya23/Lilt` |
 | `Auto (Exclude Browsers)` | `本地(Auto No Web)` | Automatically captures any MPRIS player while excluding browsers (Chrome/Firefox/Edge, etc.; keeps Electron music apps identified as music players) |
-| `Auto (All MPRIS)` | `本地(Auto ALL)` | Captures any MPRIS player, including browsers |
+| `Auto (All MPRIS)` *(default)* | `本地(Auto ALL)` | Captures any MPRIS player, including browsers |
 | `Custom (player.conf)` | `本地(Custom)` | Reads custom routing rules from `player.conf` |
 
 ---

@@ -390,16 +390,14 @@ impl NativeMod for OmniRadio {
         if let Some(preset_id) = host.config().register_choice(
             "player_preset",
             "Player Preset / 播放器预设",
-            "Select MPRIS player preset (use Custom with data/omni-radio/player.conf for others). / 选择 MPRIS 播放器预设，其他播放器请选 Custom 并编辑 player.conf。",
+            "Select MPRIS player preset (default: Auto (All MPRIS); use Custom with data/omni-radio/player.conf for exact rules). / 选择 MPRIS 播放器预设（默认 Auto ALL；如需精确匹配请选 Custom 并编辑 player.conf）。",
             &player::PRESET_LABELS,
-            0,
+            player::DEFAULT_PRESET_INDEX,
             Some(on_player_preset_changed),
             0,
         ) {
             let saved = host.config().get_choice(preset_id);
-            if saved != 0 {
-                let _ = player::set_preset(saved);
-            }
+            let _ = player::set_preset(saved);
         }
         let _ = host.config().register_button(
             "player_reload",

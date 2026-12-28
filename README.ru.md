@@ -91,12 +91,12 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 | `Player Preset` | Название в игре | Описание |
 | --- | --- | --- |
-| `Folia` *(по умолчанию)* | `本地(Folia)` | `chthollyphile/folia-major` (все встроенные источники: QQ Music, Apple Music, Kugou, Bodian, YouTube Music, Spotify, fnMusic, LX) |
+| `Folia` | `本地(Folia)` | `chthollyphile/folia-major` (все встроенные источники: QQ Music, Apple Music, Kugou, Bodian, YouTube Music, Spotify, fnMusic, LX) |
 | `YAQMC` | `本地(YAQMC)` | `YAQMC/YAQMC` сторонний клиент QQ Music (нативный MPRIS 2.2) |
 | `Quaver Music` | `本地(Quaver Music)` | `Team-Quaver/quaver-music` |
 | `Lilt` | `本地(Lilt)` | `Amamiya23/Lilt` |
 | `Auto (Exclude Browsers)` | `本地(Auto No Web)` | Автоматически захватывает любой MPRIS-плеер, исключая браузеры (Chrome/Firefox/Edge и др.; музыкальные Electron-приложения сохраняются) |
-| `Auto (All MPRIS)` | `本地(Auto ALL)` | Захватывает любой MPRIS-плеер, включая браузеры |
+| `Auto (All MPRIS)` *(по умолчанию)* | `本地(Auto ALL)` | Захватывает любой MPRIS-плеер, включая браузеры |
 | `Custom (player.conf)` | `本地(Custom)` | Использует пользовательские правила из `player.conf` |
 
 ---

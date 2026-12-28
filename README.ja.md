@@ -91,12 +91,12 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 | `Player Preset` | ゲーム内局名 | 説明 |
 | --- | --- | --- |
-| `Folia` *(デフォルト)* | `本地(Folia)` | `chthollyphile/folia-major`（内蔵ソースすべて対応: QQ Music、Apple Music、Kugou、Bodian、YouTube Music、Spotify、fnMusic、LX） |
+| `Folia` | `本地(Folia)` | `chthollyphile/folia-major`（内蔵ソースすべて対応: QQ Music、Apple Music、Kugou、Bodian、YouTube Music、Spotify、fnMusic、LX） |
 | `YAQMC` | `本地(YAQMC)` | `YAQMC/YAQMC` サードパーティ製 QQ Music クライアント（ネイティブ MPRIS 2.2） |
 | `Quaver Music` | `本地(Quaver Music)` | `Team-Quaver/quaver-music` |
 | `Lilt` | `本地(Lilt)` | `Amamiya23/Lilt` |
 | `Auto (Exclude Browsers)` | `本地(Auto No Web)` | ブラウザ（Chrome/Firefox/Edge など）を除外して任意の MPRIS プレーヤーを自動検出（音楽アプリとして識別される Electron アプリは対象） |
-| `Auto (All MPRIS)` | `本地(Auto ALL)` | ブラウザを含め、任意の MPRIS プレーヤーを自動検出 |
+| `Auto (All MPRIS)` *(デフォルト)* | `本地(Auto ALL)` | ブラウザを含め、任意の MPRIS プレーヤーを自動検出 |
 | `Custom (player.conf)` | `本地(Custom)` | `player.conf` のカスタムルールを使用 |
 
 ---

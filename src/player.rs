@@ -16,6 +16,8 @@ pub const SR_PLAYER_FLAG_MATCH_BY_PID: u32 = 1;
 pub const SR_PLAYER_FLAG_EXCLUDE_BROWSERS: u32 = 2;
 pub const SR_PLAYER_FLAG_ALLOW_ANY_HTTPS: u32 = 4;
 
+pub const DEFAULT_PRESET_INDEX: u32 = 5;
+
 pub const PRESET_LABELS: [&str; 7] = [
     "Folia",
     "YAQMC",
@@ -439,7 +441,7 @@ static STATE: Mutex<State> = Mutex::new(State {
         label: String::new(),
     },
 });
-static PRESET_INDEX: AtomicU32 = AtomicU32::new(0);
+static PRESET_INDEX: AtomicU32 = AtomicU32::new(DEFAULT_PRESET_INDEX);
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 
 pub fn conf_path(data_dir: &Path) -> PathBuf {
