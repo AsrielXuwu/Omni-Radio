@@ -6,7 +6,10 @@ use crate::{
     Services,
     backend::{FOCUSED, PAUSED, SELECTED, WHEEL, now},
 };
-use pengvin_mod::overlay::{Overlay, Utf8};
+use pengvin_mod::{
+    input::{MOD_ALT, MOD_CTRL},
+    overlay::{Overlay, Utf8},
+};
 use std::{
     collections::VecDeque,
     fs,
@@ -304,6 +307,7 @@ pub fn toggle_popup(s: Option<&Services>) {
         st.repeat = HoldRepeat::default();
         st.key_left = false;
         st.key_right = false;
+        st.shift = false;
         st.pad_dir = 0;
         st.active_pad_slot = None;
         st.wheel_lost_at = None;
@@ -329,6 +333,7 @@ pub fn close_popup(s: Option<&Services>) {
         st.repeat = HoldRepeat::default();
         st.key_left = false;
         st.key_right = false;
+        st.shift = false;
         st.pad_dir = 0;
         st.active_pad_slot = None;
         st.wheel_lost_at = None;
@@ -422,7 +427,8 @@ pub fn sync_native_loudness(
 }
 
 /// Handles keyboard edges in ABI v1.6+. Returns `true` to consume the key from the title.
-pub fn on_key(s: Option<&Services>, vk: u8, down: bool, _modifiers: u8) -> bool {
+/// Leaves Ctrl/Alt-modified chords (e.g. Alt+Enter, Ctrl+Left/Right, Ctrl+Esc) unconsumed.
+pub fn on_key(s: Option<&Services>, vk: u8, down: bool, modifiers: u8) -> bool {
     if vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT {
         lock().shift = down;
         return false;
@@ -430,16 +436,34 @@ pub fn on_key(s: Option<&Services>, vk: u8, down: bool, _modifiers: u8) -> bool 
     if !POPUP_OPEN.load(Ordering::Relaxed) {
         return false;
     }
+    let has_ctrl_alt = modifiers & (MOD_CTRL | MOD_ALT) != 0;
     match vk {
         VK_LEFT => {
-            lock().key_left = down;
+            let mut st = lock();
+            if has_ctrl_alt {
+                if !down {
+                    st.key_left = false;
+                }
+                return false;
+            }
+            st.key_left = down;
             true
         }
         VK_RIGHT => {
-            lock().key_right = down;
+            let mut st = lock();
+            if has_ctrl_alt {
+                if !down {
+                    st.key_right = false;
+                }
+                return false;
+            }
+            st.key_right = down;
             true
         }
         VK_RETURN | VK_ESCAPE => {
+            if has_ctrl_alt {
+                return false;
+            }
             if down {
                 close_popup(s);
             }
@@ -481,19 +505,20 @@ pub fn on_gamepad(
         0
     };
     let next_dir = if dpad_dir != 0 { dpad_dir } else { stick_dir };
-    {
+    let owns_slot = {
         let mut st = lock();
-        st.pad_dir = next_dir;
-        if next_dir != 0 {
-            st.active_pad_slot = Some(slot);
-        } else if st.active_pad_slot == Some(slot) {
-            st.active_pad_slot = None;
+        if st.active_pad_slot.is_none() || st.active_pad_slot == Some(slot) {
+            st.pad_dir = next_dir;
+            st.active_pad_slot = (next_dir != 0).then_some(slot);
+            true
+        } else {
+            false
         }
-    }
+    };
     if buttons & (PAD_A | PAD_B) != 0 {
         close_popup(s);
     }
-    if wheel_active && left_x.abs() > STICK_THRESHOLD {
+    if wheel_active && owns_slot && left_x.abs() > STICK_THRESHOLD {
         u32::MAX
     } else {
         PAD_BLOCK_MASK
@@ -538,14 +563,22 @@ pub fn tick(s: &Services, flags: u32) {
         close_popup(Some(s));
         return;
     }
+    let inp = s.host.input();
+    let shift_down = [VK_SHIFT, VK_LSHIFT, VK_RSHIFT]
+        .iter()
+        .any(|&vk| inp.is_key_down(vk));
+    let ctrl_or_alt_down = [0x11u8, 0xA2, 0xA3, 0x12, 0xA4, 0xA5]
+        .iter()
+        .any(|&vk| inp.is_key_down(vk));
     let changed = {
         let mut st = lock();
+        st.shift = shift_down;
         let key_dir = i8::from(st.key_right) - i8::from(st.key_left);
         let dir = if key_dir != 0 { key_dir } else { st.pad_dir };
         let step = st.repeat.step(dir, t);
         if step != 0 {
             let cur = PERCENT.load(Ordering::Relaxed);
-            let delta = if st.shift { 5i16 } else { 1i16 } * step as i16;
+            let delta = if shift_down { 5i16 } else { 1i16 } * step as i16;
             let next = (cur as i16 + delta).clamp(0, 100) as u8;
             if next != cur {
                 PERCENT.store(next, Ordering::Relaxed);
@@ -561,9 +594,11 @@ pub fn tick(s: &Services, flags: u32) {
     if let Some(pct) = changed {
         sync_config_to_host(s, pct);
     }
-    s.host.input().block_title(pengvin_mod::input::BLOCK_PAD_NAV);
-    for vk in [VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE] {
-        s.host.input_ext().block_key(vk);
+    inp.block_title(pengvin_mod::input::BLOCK_PAD_NAV);
+    if !ctrl_or_alt_down {
+        for vk in [VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE] {
+            s.host.input_ext().block_key(vk);
+        }
     }
 }
 
@@ -1075,6 +1110,64 @@ mod tests {
         set_from_config(60);
         assert_eq!(percent(), 60);
         assert_eq!(TOAST_UNTIL.load(Ordering::Relaxed), 0);
+        POPUP_OPEN.store(false, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn ctrl_alt_chords_pass_through_and_close_clears_shift() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        POPUP_OPEN.store(true, Ordering::Relaxed);
+        {
+            let mut st = lock();
+            st.key_left = false;
+            st.key_right = false;
+            st.shift = true;
+        }
+        // Alt+Enter, Ctrl+Left, Ctrl+Esc must not be consumed or close the popup.
+        assert!(!on_key(None, VK_RETURN, true, MOD_ALT));
+        assert!(!on_key(None, VK_LEFT, true, MOD_CTRL));
+        assert!(!on_key(None, VK_ESCAPE, true, MOD_CTRL));
+        assert!(POPUP_OPEN.load(Ordering::Relaxed));
+        assert!(!lock().key_left);
+
+        // Plain Esc consumes the key, closes the popup, and clears cached shift.
+        assert!(on_key(None, VK_ESCAPE, true, 0));
+        assert!(!POPUP_OPEN.load(Ordering::Relaxed));
+        assert!(!lock().shift);
+
+        // Holding Left then releasing while Ctrl is held still clears key_left.
+        POPUP_OPEN.store(true, Ordering::Relaxed);
+        assert!(on_key(None, VK_LEFT, true, 0));
+        assert!(lock().key_left);
+        assert!(!on_key(None, VK_LEFT, false, MOD_CTRL));
+        assert!(!lock().key_left);
+        POPUP_OPEN.store(false, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn idle_second_pad_does_not_clear_controlling_pad_direction() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        POPUP_OPEN.store(true, Ordering::Relaxed);
+        LAST_FLAGS.store(WHEEL | SELECTED | FOCUSED, Ordering::Relaxed);
+        {
+            let mut st = lock();
+            st.pad_dir = 0;
+            st.active_pad_slot = None;
+        }
+        assert_eq!(on_gamepad(None, 0, true, PAD_DPAD_RIGHT, 0.0), PAD_BLOCK_MASK);
+        // Idle slot 1 must not clobber slot 0's held direction or ownership.
+        assert_eq!(on_gamepad(None, 1, true, 0, 0.0), PAD_BLOCK_MASK);
+        {
+            let st = lock();
+            assert_eq!(st.pad_dir, 1);
+            assert_eq!(st.active_pad_slot, Some(0));
+        }
+        // Steering on non-owning slot 1 must not return full-pad capture either.
+        assert_eq!(on_gamepad(None, 1, true, 0, 0.85), PAD_BLOCK_MASK);
+        // Releasing slot 0 frees ownership cleanly.
+        assert_eq!(on_gamepad(None, 0, true, 0, 0.0), PAD_BLOCK_MASK);
+        assert_eq!(lock().pad_dir, 0);
+        assert_eq!(lock().active_pad_slot, None);
         POPUP_OPEN.store(false, Ordering::Relaxed);
     }
 }

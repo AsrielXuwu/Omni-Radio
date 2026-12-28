@@ -601,11 +601,15 @@ fn run_tick(player: bool) {
             })
             .unwrap_or_default()
     };
-    let shortcut = commands
-        .iter()
-        .rev()
-        .find(|v| **v == 6 || **v == 7)
-        .map_or(0, |v| v - 5);
+    let shortcut = if volume::popup_open() {
+        0
+    } else {
+        commands
+            .iter()
+            .rev()
+            .find(|v| **v == 6 || **v == 7)
+            .map_or(0, |v| v - 5)
+    };
     c.headphones_tick = c.headphones_tick.wrapping_add(1);
     let check_headphones = c.headphones_tick.is_multiple_of(30);
     let state = c
