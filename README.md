@@ -144,8 +144,8 @@ allow_any_https_artwork = false
 | --- | --- | --- | --- |
 | Cycle native Low / Medium / High tier | `G` | `Y` | Radio wheel is open |
 | Toggle fine-volume popup | **`F8`** *(rebindable)* | **`LS`** *(rebindable)* | Radio wheel is open and Omni Radio is selected (does not consume gameplay inputs outside the wheel) |
-| Adjust fine volume | `← / →` (`±1%`), `Shift` (`±5%`) | D-Pad `← / →` or Left Stick | Fine-volume popup is open (holding keeps popup open even if blocking D-Pad closes the wheel underneath; no toast echo while adjusting) |
-| Confirm & close popup | `Enter` / `Esc` / toggle key | `A` / `B` / toggle button | Instant close, or auto-closes `3s` after leaving the wheel/station without adjusting (`8s` max cap while holding; instant on Pause / focus loss) |
+| Adjust fine volume | `← / →` (`±1%`), `Shift` (`±5%`) | D-Pad `← / →` (left stick is never captured) | Fine-volume popup is open (steering and other game controls stay unaffected; no toast echo while adjusting) |
+| Confirm & close popup | `Enter` / `Esc` / toggle key | `A` / `B` / toggle button | Instant close (held button/key swallowed until release), or auto-closes after `3s` with no volume adjustment (instant on Pause / focus loss) |
 | Previous / Next track | **`J` / `L`** *(rebindable)* | **`X` / `B`** *(default preset via `Skip Buttons (Pad)`: `X/B`, `LT/RT`, `UP/DN`, `Custom Action Binding`, or `Disabled`; Actions tab Gamepad column defaults to Unbound because `PadChord` is digital-only)* | Radio wheel is open, Omni Radio is selected, powered on, and popup is closed |
 | Play / Pause | **`Ctrl+Alt+K`** *(rebindable, keyboard only)* | Ignored | Focused, unpaused, Omni Radio selected and powered on (popup closed) |
 | Headphones / Portable radio on foot | **`Ctrl+Shift+H` / `Ctrl+Shift+P`** *(rebindable, keyboard only)* | Ignored | Focused and unpaused (works outside the radio wheel). **Software audio override** matching original `Spotify Radio` / `YTMusic Radio` (does not equip 3D headphones or change the in-title station index). |

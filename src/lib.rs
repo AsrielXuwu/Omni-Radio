@@ -391,7 +391,7 @@ impl NativeMod for OmniRadio {
         let _ = host
             .actions()
             .action("volume-popup", "Volume Popup (Wheel Open) / 精细音量面板（轮盘内）")
-            .description("Wheel open + Omni Radio selected. Default: F8 / LS. L/R +/-1%, Shift +/-5%, D-Pad/Left Stick; A/B/Enter/Esc closes immediately, or auto-closes 3s after leaving the wheel/station without adjusting. / 打开电台轮盘且选中本电台时可用；默认 F8/LS；离开轮盘或切台且停止操作3秒后自动关闭。")
+            .description("Wheel open + Omni Radio selected. Default: F8 / LS. Adjust with Arrows (Shift +/-5%) or D-Pad Left/Right; left stick is never captured. A/B/Enter/Esc closes immediately, or auto-closes after 3s with no volume adjustment. / 打开电台轮盘且选中本电台时可用；默认 F8/LS；仅方向键/十字键左右调节（不拦截摇杆）；无调音量操作3秒后自动关闭。")
             .default_key(KeyChord::key(VK_F8))
             .default_pad(PadChord::new(PAD_LEFT_THUMB))
             .consume(false)

@@ -31,10 +31,8 @@ pub const NATIVE_MEDIUM_LOUDNESS: f32 = 0.75;
 const REPEAT_INITIAL_NS: u64 = 260_000_000;
 const REPEAT_INTERVAL_NS: u64 = 55_000_000;
 const TOAST_DURATION_NS: u64 = 1_400_000_000;
-const WHEEL_CLOSE_GRACE_NS: u64 = 3_000_000_000;
-const WHEEL_LOST_MAX_NS: u64 = 8_000_000_000;
+const IDLE_CLOSE_NS: u64 = 3_000_000_000;
 const SELF_ECHO_WINDOW_NS: u64 = 1_500_000_000;
-const STICK_THRESHOLD: f32 = 0.55;
 
 const VK_SHIFT: u8 = 0x10;
 const VK_LSHIFT: u8 = 0xA0;
@@ -137,7 +135,7 @@ struct VolumeState {
     pad_dir: i8,
     active_pad_slot: Option<u32>,
     repeat: HoldRepeat,
-    wheel_lost_at: Option<u64>,
+    last_adjust_at: u64,
     sent_configs: VecDeque<(u8, u64)>,
     swallow_pad: [u32; MAX_PAD_SLOTS],
     last_pad_buttons: [u32; MAX_PAD_SLOTS],
@@ -155,7 +153,7 @@ static STATE: Mutex<VolumeState> = Mutex::new(VolumeState {
     pad_dir: 0,
     active_pad_slot: None,
     repeat: HoldRepeat { dir: 0, next_at: 0 },
-    wheel_lost_at: None,
+    last_adjust_at: 0,
     sent_configs: VecDeque::new(),
     swallow_pad: [0; MAX_PAD_SLOTS],
     last_pad_buttons: [0; MAX_PAD_SLOTS],
@@ -209,7 +207,7 @@ pub fn init(data_dir: &Path) {
     st.pad_dir = 0;
     st.active_pad_slot = None;
     st.repeat = HoldRepeat::default();
-    st.wheel_lost_at = None;
+    st.last_adjust_at = 0;
     st.sent_configs.clear();
     st.swallow_pad = [0; MAX_PAD_SLOTS];
     st.last_pad_buttons = [0; MAX_PAD_SLOTS];
@@ -354,7 +352,7 @@ pub fn toggle_popup(s: Option<&Services>) {
     st.shift = false;
     st.pad_dir = 0;
     st.active_pad_slot = None;
-    st.wheel_lost_at = None;
+    st.last_adjust_at = now();
     st.swallow_keys = 0;
 }
 
@@ -372,7 +370,7 @@ fn close_popup_with(s: Option<&Services>, reason: &str) {
         st.shift = false;
         st.pad_dir = 0;
         st.active_pad_slot = None;
-        st.wheel_lost_at = None;
+        st.last_adjust_at = 0;
         let to_save = if st.dirty {
             st.dirty = false;
             st.path.clone().map(|p| (p, pct))
@@ -498,6 +496,9 @@ pub fn on_key(s: Option<&Services>, vk: u8, down: bool, modifiers: u8) -> bool {
                 }
                 return false;
             }
+            if down && !st.key_left {
+                st.last_adjust_at = now();
+            }
             st.key_left = down;
             true
         }
@@ -508,6 +509,9 @@ pub fn on_key(s: Option<&Services>, vk: u8, down: bool, modifiers: u8) -> bool {
                     st.key_right = false;
                 }
                 return false;
+            }
+            if down && !st.key_right {
+                st.last_adjust_at = now();
             }
             st.key_right = down;
             true
@@ -527,14 +531,14 @@ pub fn on_key(s: Option<&Services>, vk: u8, down: bool, modifiers: u8) -> bool {
 }
 
 /// Handles gamepad state in ABI v1.6+. Returns consumed button bitmask.
-/// Releases full-pad stick capture and stops accepting new stick adjustments as soon as
-/// the radio wheel or Omni Radio selection is lost, and clears held state on disconnect.
+/// Uses D-Pad Left/Right only (left stick is never captured so steering always works)
+/// and clears held state on disconnect.
 pub fn on_gamepad(
     s: Option<&Services>,
     slot: u32,
     connected: bool,
     buttons: u32,
-    left_x: f32,
+    _left_x: f32,
 ) -> u32 {
     let slot_idx = (slot as usize).min(MAX_PAD_SLOTS - 1);
     let track_slot = (slot as usize) < MAX_PAD_SLOTS;
@@ -561,29 +565,22 @@ pub fn on_gamepad(
         }
         return 0;
     }
-    let wheel_active = LAST_FLAGS.load(Ordering::Relaxed) & (WHEEL | SELECTED) == WHEEL | SELECTED;
     let dpad_left = buttons & PAD_DPAD_LEFT != 0;
     let dpad_right = buttons & PAD_DPAD_RIGHT != 0;
-    let dpad_dir = i8::from(dpad_right) - i8::from(dpad_left);
-    let stick_dir = if wheel_active {
-        i8::from(left_x > STICK_THRESHOLD) - i8::from(left_x < -STICK_THRESHOLD)
-    } else {
-        0
-    };
-    let next_dir = if dpad_dir != 0 { dpad_dir } else { stick_dir };
-    let owns_slot = {
+    let next_dir = i8::from(dpad_right) - i8::from(dpad_left);
+    {
         let mut st = lock();
         if track_slot {
             st.last_pad_buttons[slot_idx] = buttons;
         }
         if st.active_pad_slot.is_none() || st.active_pad_slot == Some(slot) {
+            if next_dir != 0 && next_dir != st.pad_dir {
+                st.last_adjust_at = now();
+            }
             st.pad_dir = next_dir;
             st.active_pad_slot = (next_dir != 0).then_some(slot);
-            true
-        } else {
-            false
         }
-    };
+    }
     if buttons & (PAD_A | PAD_B) != 0 {
         if track_slot {
             lock().swallow_pad[slot_idx] |= buttons & PAD_BLOCK_MASK;
@@ -591,32 +588,14 @@ pub fn on_gamepad(
         let reason = if buttons & PAD_B != 0 { "pad_b" } else { "pad_a" };
         close_popup_with(s, reason);
     }
-    if wheel_active && owns_slot && left_x.abs() > STICK_THRESHOLD {
-        u32::MAX
-    } else {
-        PAD_BLOCK_MASK
-    }
+    PAD_BLOCK_MASK
 }
 
-fn should_close_after_grace(
-    flags: u32,
-    adjusting: bool,
-    t: u64,
-    wheel_lost_at: &mut Option<u64>,
-) -> bool {
+fn should_close_after_idle(flags: u32, t: u64, last_adjust_at: u64) -> bool {
     if flags & FOCUSED == 0 || flags & PAUSED != 0 {
-        *wheel_lost_at = None;
         return true;
     }
-    if flags & (WHEEL | SELECTED) == WHEEL | SELECTED {
-        *wheel_lost_at = None;
-        return false;
-    }
-    // Never reset `wheel_lost_at` while the wheel/selection is lost: allow bounded
-    // grace for an existing D-pad/keyboard adjustment, and close after 3s idle or 8s max.
-    let since = *wheel_lost_at.get_or_insert(t);
-    let elapsed = t.saturating_sub(since);
-    elapsed >= WHEEL_LOST_MAX_NS || (!adjusting && elapsed >= WHEEL_CLOSE_GRACE_NS)
+    t.saturating_sub(last_adjust_at) >= IDLE_CLOSE_NS
 }
 
 /// Advances step repeats and closes the popup cleanly on pause, focus loss, or once
@@ -660,9 +639,8 @@ pub fn tick(s: &Services, flags: u32) {
     }
     let t = now();
     let should_close = {
-        let mut st = lock();
-        let adjusting = st.key_left || st.key_right || st.pad_dir != 0;
-        should_close_after_grace(flags, adjusting, t, &mut st.wheel_lost_at)
+        let st = lock();
+        should_close_after_idle(flags, t, st.last_adjust_at)
     };
     if should_close {
         let reason = if flags & FOCUSED == 0 {
@@ -670,7 +648,7 @@ pub fn tick(s: &Services, flags: u32) {
         } else if flags & PAUSED != 0 {
             "pause"
         } else {
-            "grace"
+            "idle"
         };
         close_popup_with(Some(s), reason);
         return;
@@ -695,6 +673,7 @@ pub fn tick(s: &Services, flags: u32) {
             if next != cur {
                 PERCENT.store(next, Ordering::Relaxed);
                 st.dirty = true;
+                st.last_adjust_at = t;
                 Some(next)
             } else {
                 None
@@ -1071,99 +1050,63 @@ mod tests {
     }
 
     #[test]
-    fn popup_auto_closes_after_wheel_grace_and_immediately_on_pause_or_blur() {
+    fn popup_auto_closes_after_idle_timeout_and_immediately_on_pause_or_blur() {
         let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
-        let mut lost = None;
         let active = WHEEL | SELECTED | FOCUSED;
-        assert!(!should_close_after_grace(active, false, 100, &mut lost));
-        assert_eq!(lost, None);
+        let start = 1_000_000_000u64;
 
-        // Single-frame wheel flicker keeps popup open.
-        assert!(!should_close_after_grace(SELECTED | FOCUSED, false, 1_000, &mut lost));
-        assert_eq!(lost, Some(1_000));
-        // Recovering before grace resets the timer.
-        assert!(!should_close_after_grace(
-            active,
-            false,
-            1_000 + WHEEL_CLOSE_GRACE_NS - 1,
-            &mut lost
-        ));
-        assert_eq!(lost, None);
+        // Before 3s of inactivity, stays open regardless of wheel state.
+        assert!(!should_close_after_idle(active, start + IDLE_CLOSE_NS - 1, start));
+        assert!(!should_close_after_idle(FOCUSED, start + IDLE_CLOSE_NS - 1, start));
 
-        // Holding D-pad/keyboard Left/Right while WHEEL drops stays open within the bounded cap.
-        assert!(!should_close_after_grace(FOCUSED, true, 2_000, &mut lost));
-        assert!(!should_close_after_grace(
-            FOCUSED,
-            true,
-            2_000 + WHEEL_LOST_MAX_NS - 1,
-            &mut lost
-        ));
-        // Hard cap closes even if a button remains held past WHEEL_LOST_MAX_NS.
-        assert!(should_close_after_grace(
-            FOCUSED,
-            true,
-            2_000 + WHEEL_LOST_MAX_NS,
-            &mut lost
-        ));
+        // At 3s without any volume adjustment, closes cleanly even with wheel open.
+        assert!(should_close_after_idle(active, start + IDLE_CLOSE_NS, start));
+        assert!(should_close_after_idle(FOCUSED, start + IDLE_CLOSE_NS, start));
 
-        // Releasing adjustment with wheel closed dismisses cleanly after 3s grace.
-        lost = None;
-        assert!(!should_close_after_grace(FOCUSED, false, 5_000, &mut lost));
-        assert!(!should_close_after_grace(
-            FOCUSED,
-            false,
-            5_000 + WHEEL_CLOSE_GRACE_NS - 1,
-            &mut lost
-        ));
-        assert!(should_close_after_grace(
-            FOCUSED,
-            false,
-            5_000 + WHEEL_CLOSE_GRACE_NS,
-            &mut lost
-        ));
+        // Refreshing last_adjust_at (e.g., tapping every 1s for 15s) keeps popup open.
+        let mut last = start;
+        for step in 1..=15u64 {
+            let t = start + step * 1_000_000_000;
+            assert!(!should_close_after_idle(FOCUSED, t, last));
+            last = t;
+        }
+        // Pausing for 3s after the last tap closes it.
+        assert!(should_close_after_idle(FOCUSED, last + IDLE_CLOSE_NS, last));
 
-        // Switching to another station without input also dismisses after grace.
-        lost = None;
-        assert!(!should_close_after_grace(WHEEL | FOCUSED, false, 10_000, &mut lost));
-        assert!(should_close_after_grace(
-            WHEEL | FOCUSED,
-            false,
-            10_000 + WHEEL_CLOSE_GRACE_NS,
-            &mut lost
-        ));
-
-        // Pause or focus loss closes immediately even while adjusting.
-        assert!(should_close_after_grace(active | PAUSED, true, 20_000, &mut lost));
-        assert!(should_close_after_grace(WHEEL | SELECTED, true, 20_000, &mut lost));
+        // Pause or focus loss closes immediately.
+        assert!(should_close_after_idle(active | PAUSED, start + 10, start));
+        assert!(should_close_after_idle(WHEEL | SELECTED, start + 10, start));
     }
 
     #[test]
-    fn steering_after_closing_wheel_does_not_mask_pad_or_keep_popup_open() {
+    fn left_stick_never_adjusts_volume_or_masks_pad() {
         let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         POPUP_OPEN.store(true, Ordering::Relaxed);
-        LAST_FLAGS.store(FOCUSED, Ordering::Relaxed); // wheel closed
         {
             let mut st = lock();
             st.pad_dir = 0;
             st.active_pad_slot = None;
-            st.wheel_lost_at = None;
+            st.last_adjust_at = 1_000;
         }
-        let mut lost = None;
-        for i in 0..300u64 {
-            let consumed = on_gamepad(None, 0, true, 0, 0.75);
-            assert_ne!(consumed, u32::MAX, "steering must not capture the full controller");
-            let adjusting = {
+        for flags in [FOCUSED, WHEEL | SELECTED | FOCUSED] {
+            LAST_FLAGS.store(flags, Ordering::Relaxed);
+            for i in 0..300u64 {
+                let consumed = on_gamepad(None, 0, true, 0, 0.75);
+                assert_eq!(consumed, PAD_BLOCK_MASK, "left stick must never capture the full controller");
                 let st = lock();
-                assert_eq!(st.pad_dir, 0);
-                st.key_left || st.key_right || st.pad_dir != 0
-            };
-            let t = 1_000 + i * 100_000_000;
-            if should_close_after_grace(FOCUSED, adjusting, t, &mut lost) {
-                POPUP_OPEN.store(false, Ordering::Relaxed);
-                break;
+                assert_eq!(st.pad_dir, 0, "left stick must never adjust volume");
+                assert_eq!(st.last_adjust_at, 1_000, "steering must not refresh idle timer");
+                drop(st);
+                let t = 1_000 + i * 100_000_000;
+                if should_close_after_idle(flags, t, 1_000) {
+                    POPUP_OPEN.store(false, Ordering::Relaxed);
+                    break;
+                }
             }
+            assert!(!POPUP_OPEN.load(Ordering::Relaxed), "popup must close after 3s idle while steering");
+            POPUP_OPEN.store(true, Ordering::Relaxed);
         }
-        assert!(!POPUP_OPEN.load(Ordering::Relaxed), "popup must close after grace while steering");
+        POPUP_OPEN.store(false, Ordering::Relaxed);
     }
 
     #[test]
@@ -1182,10 +1125,8 @@ mod tests {
             assert_eq!(st.pad_dir, 0);
             assert_eq!(st.active_pad_slot, None);
         }
-        let mut lost = None;
-        assert!(!should_close_after_grace(FOCUSED, false, 1_000, &mut lost));
-        assert!(lost.is_some());
-        assert!(should_close_after_grace(FOCUSED, false, 1_000 + WHEEL_CLOSE_GRACE_NS, &mut lost));
+        assert!(!should_close_after_idle(FOCUSED, 1_000 + IDLE_CLOSE_NS - 1, 1_000));
+        assert!(should_close_after_idle(FOCUSED, 1_000 + IDLE_CLOSE_NS, 1_000));
         POPUP_OPEN.store(false, Ordering::Relaxed);
     }
 

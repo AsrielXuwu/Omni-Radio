@@ -144,8 +144,8 @@ allow_any_https_artwork = false
 | --- | --- | --- | --- |
 | Cambiar nivel nativo Bajo/Medio/Alto | `G` | `Y` | Con la rueda de radio abierta |
 | Abrir / cerrar panel de volumen fino | **`F8`** *(configurable)* | **`LS`** *(configurable)* | Con la rueda abierta y Omni Radio seleccionado (no bloquea botones durante el juego normal) |
-| Ajustar volumen fino | `← / →` (`±1%`), `Shift` (`±5%`) | Cruceta `← / →` o stick izquierdo | Panel abierto (mantener pulsado conserva el panel aunque se cierre la rueda; sin aviso duplicado al ajustar) |
-| Confirmar y cerrar panel | `Enter` / `Esc` / tecla asignada | `A` / `B` / botón asignado | Cierre inmediato o automático tras **`3s`** fuera de la rueda/emisora sin ajustar (límite máximo `8s`; pausa/pérdida de foco inmediato) |
+| Ajustar volumen fino | `← / →` (`±1%`), `Shift` (`±5%`) | Cruceta `← / →` (no usa el stick izquierdo) | Panel abierto (la dirección y otros controles siguen libres; sin aviso duplicado al ajustar) |
+| Confirmar y cerrar panel | `Enter` / `Esc` / tecla asignada | `A` / `B` / botón asignado | Cierre inmediato (bloquea la pulsación hasta soltar) o automático tras **`3s`** sin ajustar el volumen (pausa/pérdida de foco inmediato) |
 | Pista anterior / siguiente | **`J` / `L`** *(configurable)* | **`X` / `B`** *(predeterminado en `Skip Buttons (Pad)`: `X/B`, `LT/RT`, `UP/DN`, `Custom Action Binding` o desactivado; la columna de mando en Actions aparece sin asignar por defecto porque `PadChord` es solo digital)* | Con la rueda abierta, Omni Radio seleccionado, encendido y panel cerrado |
 | Reproducir / Pausar | **`Ctrl+Alt+K`** *(configurable, solo teclado)* | Ignorado | Ventana enfocada, sin pausa, Omni Radio seleccionado y encendido (panel cerrado) |
 | Auriculares / Radio portátil a pie | **`Ctrl+Shift+H` / `Ctrl+Shift+P`** *(configurable, solo teclado)* | Ignorado | Ventana enfocada y sin pausa (fuera de la rueda). **Anulación de audio por software** igual que `Spotify Radio` / `YTMusic Radio` (no equipa auriculares 3D ni cambia el índice de emisora) |
