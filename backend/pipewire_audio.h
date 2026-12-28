@@ -12,14 +12,9 @@ struct AudioConfig {
     spotify_radio::SpatialParameters spatial;
     std::filesystem::path dataDir;
     PlayerConfig player;
-    // Only the game's slider controls cabin/headphone gain. Keep the relative
-    // exterior attenuation, without the former private radio-volume multiplier.
-    AudioConfig() {
-        spatial.interior=1.f; spatial.exterior=.55f/.65f;
-        // Normalize the full-level capture to the native stations' measured
-        // programme level before applying the game slider and spatial effects.
-        spatial.targetRms=.05f; spatial.minNormalizationGain=.1f;
-    }
+    // Use SpatialParameters defaults (fixed calibrated gain, targetRms = 0) so
+    // tune-in / unpause / opening the radio never spikes before settling.
+    AudioConfig() = default;
 };
 struct AudioStats {
     uint64_t captured{}, rendered{}, underruns{}, overruns{};
