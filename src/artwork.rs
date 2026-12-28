@@ -205,6 +205,8 @@ pub fn update(s: &Services, runtime: *mut c_void) {
 pub fn shutdown(s: &Services) {
     let prev = {
         let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        st.registering = None;
+        st.early_done = None;
         st.completed = None;
         st.pending_log = None;
         st.active.take()

@@ -40,16 +40,25 @@ const PAD_MODIFIER_MASK: u32 = PAD_LEFT_SHOULDER
 const TRIGGER_PRESS: f32 = 0.55;
 const TRIGGER_RELEASE: f32 = 0.30;
 const DEBOUNCE_NS: u64 = 150_000_000;
+const MAX_PAD_SLOTS: usize = 8;
 
 static PAD_MODE: AtomicU8 = AtomicU8::new(MODE_XB);
 static CAPS: AtomicU8 = AtomicU8::new(CAP_CONTROL | CAP_PREV | CAP_NEXT);
 static PENDING_CMD: AtomicU8 = AtomicU8::new(0);
 static LAST_FIRE_NS: AtomicU64 = AtomicU64::new(0);
 
-// Edge memory updated continuously so already-held triggers/buttons never fire when opening the wheel.
-static PREV_BUTTONS: AtomicU32 = AtomicU32::new(0);
-static PREV_LT: AtomicBool = AtomicBool::new(false);
-static PREV_RT: AtomicBool = AtomicBool::new(false);
+// Per-slot edge memory so an idle second pad never resets edges or re-fires while a button is held.
+static PREV_BUTTONS: [AtomicU32; MAX_PAD_SLOTS] = [const { AtomicU32::new(0) }; MAX_PAD_SLOTS];
+static PREV_LT: [AtomicBool; MAX_PAD_SLOTS] = [const { AtomicBool::new(false) }; MAX_PAD_SLOTS];
+static PREV_RT: [AtomicBool; MAX_PAD_SLOTS] = [const { AtomicBool::new(false) }; MAX_PAD_SLOTS];
+
+pub fn on_disconnect(slot: u32) {
+    if let Some(i) = usize::try_from(slot).ok().filter(|&i| i < MAX_PAD_SLOTS) {
+        PREV_BUTTONS[i].store(0, Ordering::Relaxed);
+        PREV_LT[i].store(false, Ordering::Relaxed);
+        PREV_RT[i].store(false, Ordering::Relaxed);
+    }
+}
 
 pub fn set_pad_mode(index: u32) {
     let clamped = index.min((PAD_MODE_LABELS.len() - 1) as u32) as u8;
@@ -94,31 +103,36 @@ pub fn take_pending() -> u8 {
 
 /// Pure lock-free hot path called from `on_gamepad` (never consumes title buttons).
 pub fn on_gamepad(
+    slot: u32,
     buttons: u32,
     left_trigger: f32,
     right_trigger: f32,
     flags: u32,
     popup_open: bool,
 ) {
-    let prev_buttons = PREV_BUTTONS.swap(buttons, Ordering::Relaxed);
+    let idx = slot as usize;
+    if idx >= MAX_PAD_SLOTS {
+        return;
+    }
+    let prev_buttons = PREV_BUTTONS[idx].swap(buttons, Ordering::Relaxed);
     let rising = buttons & !prev_buttons;
 
-    let lt_was = PREV_LT.load(Ordering::Relaxed);
+    let lt_was = PREV_LT[idx].load(Ordering::Relaxed);
     let lt_now = if lt_was {
         left_trigger > TRIGGER_RELEASE
     } else {
         left_trigger >= TRIGGER_PRESS
     };
-    PREV_LT.store(lt_now, Ordering::Relaxed);
+    PREV_LT[idx].store(lt_now, Ordering::Relaxed);
     let lt_edge = lt_now && !lt_was;
 
-    let rt_was = PREV_RT.load(Ordering::Relaxed);
+    let rt_was = PREV_RT[idx].load(Ordering::Relaxed);
     let rt_now = if rt_was {
         right_trigger > TRIGGER_RELEASE
     } else {
         right_trigger >= TRIGGER_PRESS
     };
-    PREV_RT.store(rt_now, Ordering::Relaxed);
+    PREV_RT[idx].store(rt_now, Ordering::Relaxed);
     let rt_edge = rt_now && !rt_was;
 
     if !can_skip(flags, popup_open) || buttons & PAD_MODIFIER_MASK != 0 {
@@ -167,9 +181,11 @@ mod tests {
         CAPS.store(CAP_CONTROL | CAP_PREV | CAP_NEXT, Ordering::Relaxed);
         PENDING_CMD.store(0, Ordering::Relaxed);
         LAST_FIRE_NS.store(0, Ordering::Relaxed);
-        PREV_BUTTONS.store(0, Ordering::Relaxed);
-        PREV_LT.store(false, Ordering::Relaxed);
-        PREV_RT.store(false, Ordering::Relaxed);
+        for i in 0..MAX_PAD_SLOTS {
+            PREV_BUTTONS[i].store(0, Ordering::Relaxed);
+            PREV_LT[i].store(false, Ordering::Relaxed);
+            PREV_RT[i].store(false, Ordering::Relaxed);
+        }
     }
 
     #[test]
@@ -178,18 +194,18 @@ mod tests {
         reset();
         let active = WHEEL | SELECTED | POWERED | FOCUSED;
 
-        on_gamepad(PAD_X, 0.0, 0.0, SELECTED | POWERED | FOCUSED, false);
+        on_gamepad(0, PAD_X, 0.0, 0.0, SELECTED | POWERED | FOCUSED, false);
         assert_eq!(take_pending(), 0);
-        on_gamepad(0, 0.0, 0.0, active, false);
+        on_gamepad(0, 0, 0.0, 0.0, active, false);
 
-        on_gamepad(PAD_B, 0.0, 0.0, active, true);
+        on_gamepad(0, PAD_B, 0.0, 0.0, active, true);
         assert_eq!(take_pending(), 0);
-        on_gamepad(0, 0.0, 0.0, active, false);
+        on_gamepad(0, 0, 0.0, 0.0, active, false);
 
-        on_gamepad(PAD_X, 0.0, 0.0, active, false);
+        on_gamepad(0, PAD_X, 0.0, 0.0, active, false);
         assert_eq!(take_pending(), CMD_PREV);
         LAST_FIRE_NS.store(0, Ordering::Relaxed);
-        on_gamepad(PAD_B, 0.0, 0.0, active, false);
+        on_gamepad(0, PAD_B, 0.0, 0.0, active, false);
         assert_eq!(take_pending(), CMD_NEXT);
     }
 
@@ -200,16 +216,16 @@ mod tests {
         set_pad_mode(1);
         let active = WHEEL | SELECTED | POWERED | FOCUSED;
 
-        on_gamepad(0, 0.0, 0.9, SELECTED | POWERED | FOCUSED, false);
-        on_gamepad(0, 0.0, 0.9, active, false);
+        on_gamepad(0, 0, 0.0, 0.9, SELECTED | POWERED | FOCUSED, false);
+        on_gamepad(0, 0, 0.0, 0.9, active, false);
         assert_eq!(take_pending(), 0);
 
-        on_gamepad(0, 0.0, 0.40, active, false);
-        on_gamepad(0, 0.0, 0.85, active, false);
+        on_gamepad(0, 0, 0.0, 0.40, active, false);
+        on_gamepad(0, 0, 0.0, 0.85, active, false);
         assert_eq!(take_pending(), 0);
 
-        on_gamepad(0, 0.0, 0.20, active, false);
-        on_gamepad(0, 0.0, 0.80, active, false);
+        on_gamepad(0, 0, 0.0, 0.20, active, false);
+        on_gamepad(0, 0, 0.0, 0.80, active, false);
         assert_eq!(take_pending(), CMD_NEXT);
     }
 
@@ -231,24 +247,54 @@ mod tests {
         let active = WHEEL | SELECTED | POWERED | FOCUSED;
 
         // X/B while holding LB/RB/LS/RS/Menu/View or both X+B must not skip.
-        on_gamepad(PAD_LEFT_SHOULDER | PAD_B, 0.0, 0.0, active, false);
+        on_gamepad(0, PAD_LEFT_SHOULDER | PAD_B, 0.0, 0.0, active, false);
         assert_eq!(take_pending(), 0);
-        on_gamepad(PAD_X | PAD_B, 0.0, 0.0, active, false);
+        on_gamepad(0, PAD_X | PAD_B, 0.0, 0.0, active, false);
         assert_eq!(take_pending(), 0);
-        on_gamepad(0, 0.0, 0.0, active, false);
+        on_gamepad(0, 0, 0.0, 0.0, active, false);
 
         // X/B while holding RT (gas) still skips normally.
-        on_gamepad(PAD_B, 0.0, 0.9, active, false);
+        on_gamepad(0, PAD_B, 0.0, 0.9, active, false);
         assert_eq!(take_pending(), CMD_NEXT);
         LAST_FIRE_NS.store(0, Ordering::Relaxed);
-        on_gamepad(0, 0.0, 0.9, active, false);
+        on_gamepad(0, 0, 0.0, 0.9, active, false);
 
         // D-Pad preset ignores RB + D-Pad Up combos (e.g., menu chords).
         set_pad_mode(MODE_DPAD as u32);
-        on_gamepad(PAD_RIGHT_SHOULDER | PAD_DPAD_UP, 0.0, 0.0, active, false);
+        on_gamepad(0, PAD_RIGHT_SHOULDER | PAD_DPAD_UP, 0.0, 0.0, active, false);
         assert_eq!(take_pending(), 0);
-        on_gamepad(0, 0.0, 0.0, active, false);
-        on_gamepad(PAD_DPAD_UP, 0.0, 0.0, active, false);
+        on_gamepad(0, 0, 0.0, 0.0, active, false);
+        on_gamepad(0, PAD_DPAD_UP, 0.0, 0.0, active, false);
         assert_eq!(take_pending(), CMD_PREV);
+    }
+
+    #[test]
+    fn idle_second_pad_does_not_retrigger_held_skip_or_trigger() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        let active = WHEEL | SELECTED | POWERED | FOCUSED;
+
+        // Pad 0 presses and holds B; idle pad 1 polls between frames.
+        on_gamepad(0, PAD_B, 0.0, 0.0, active, false);
+        assert_eq!(take_pending(), CMD_NEXT);
+        LAST_FIRE_NS.store(0, Ordering::Relaxed);
+        on_gamepad(1, 0, 0.0, 0.0, active, false);
+        on_gamepad(0, PAD_B, 0.0, 0.0, active, false);
+        assert_eq!(take_pending(), 0, "idle slot 1 must not reset slot 0 edge memory");
+
+        // Same for analog triggers.
+        reset();
+        set_pad_mode(MODE_TRIGGERS as u32);
+        on_gamepad(0, 0, 0.0, 0.9, active, false);
+        assert_eq!(take_pending(), CMD_NEXT);
+        LAST_FIRE_NS.store(0, Ordering::Relaxed);
+        on_gamepad(1, 0, 0.0, 0.0, active, false);
+        on_gamepad(0, 0, 0.0, 0.9, active, false);
+        assert_eq!(take_pending(), 0, "idle slot 1 must not reset slot 0 trigger memory");
+
+        // Disconnecting slot 0 resets only slot 0.
+        on_disconnect(0);
+        on_gamepad(0, 0, 0.0, 0.9, active, false);
+        assert_eq!(take_pending(), CMD_NEXT);
     }
 }

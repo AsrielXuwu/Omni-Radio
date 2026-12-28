@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Fine-grained Omni Radio DSP volume (0..=100%), synced with PengVIn's native Mods settings
-// slider and rebindable hotkey action, native GET_ENTITY_RADIO_LOUDNESS tiers, GTA VI-style
+// slider and rebindable hotkey action, native GET_ENTITY_RADIO_LOUDNESS tiers, native-style
 // fine volume overlay bar, and radio wheel percentage pill.
 use crate::{
     Services,

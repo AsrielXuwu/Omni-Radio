@@ -534,6 +534,7 @@ impl NativeMod for OmniRadio {
 
     fn on_gamepad(&self, slot: u32, connected: bool, pad: &mut Pad) -> u32 {
         if !connected {
+            skip::on_disconnect(slot);
             return volume::on_gamepad(SERVICES.get(), slot, false, 0, 0.0);
         }
         let Some(s) = SERVICES.get() else {
@@ -545,6 +546,7 @@ impl NativeMod for OmniRadio {
         let popup_open = volume::popup_open();
         let consumed = volume::on_gamepad(Some(s), slot, true, pad.buttons, pad.left_x);
         skip::on_gamepad(
+            slot,
             pad.buttons,
             pad.left_trigger,
             pad.right_trigger,
