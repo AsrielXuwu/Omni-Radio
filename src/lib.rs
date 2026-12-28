@@ -95,6 +95,7 @@ impl Controller {
     }
 
     fn idle(&self) {
+        volume::close_if_open(SERVICES.get(), "idle_state");
         metadata::set_on_foot(false);
         metadata::publish(None, 0);
         wheel::publish(self.runtime as *mut _, None, 0);
@@ -110,6 +111,7 @@ impl Controller {
 
     fn disable(&mut self, s: &Services, message: &str) {
         s.log(message);
+        volume::close_if_open(Some(s), "disable");
         self.stopped = true;
         title::HOOK_GATE.store(0, Ordering::Release);
         self.monitor.take();
@@ -545,9 +547,10 @@ impl NativeMod for OmniRadio {
         }
         let popup_open = volume::popup_open();
         let consumed = volume::on_gamepad(Some(s), slot, true, pad.buttons, pad.left_x);
+        let visible_buttons = pad.buttons & !consumed;
         skip::on_gamepad(
             slot,
-            pad.buttons,
+            visible_buttons,
             pad.left_trigger,
             pad.right_trigger,
             volume::last_flags(),
@@ -558,7 +561,7 @@ impl NativeMod for OmniRadio {
                 i.drain(now(), false);
                 i.pad(0);
             } else {
-                i.pad(pad.buttons);
+                i.pad(visible_buttons);
             }
         }
         consumed

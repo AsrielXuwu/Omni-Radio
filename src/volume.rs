@@ -269,11 +269,16 @@ pub fn set_from_config(val: i64) {
 fn sync_config_to_host(s: &Services, pct: u8) {
     let id = CONFIG_ID.load(Ordering::Relaxed);
     if id != 0 {
+        let cfg = s.host.config();
+        let target = i64::from(pct);
+        if cfg.get_int(id) == target {
+            return;
+        }
         {
             let mut st = lock();
             record_sent_config_at(&mut st, pct, now());
         }
-        let _ = s.host.config().set_int(id, i64::from(pct));
+        let _ = cfg.set_int(id, target);
     }
 }
 
@@ -354,6 +359,10 @@ pub fn toggle_popup(s: Option<&Services>) {
     st.active_pad_slot = None;
     st.last_adjust_at = now();
     st.swallow_keys = 0;
+}
+
+pub fn close_if_open(s: Option<&Services>, reason: &str) {
+    close_popup_with(s, reason);
 }
 
 fn close_popup_with(s: Option<&Services>, reason: &str) {
@@ -548,7 +557,7 @@ pub fn on_gamepad(
             st.swallow_pad[slot_idx] = 0;
             st.last_pad_buttons[slot_idx] = 0;
         }
-        if st.active_pad_slot == Some(slot) || st.active_pad_slot.is_none() {
+        if st.active_pad_slot == Some(slot) {
             st.pad_dir = 0;
             st.active_pad_slot = None;
             st.repeat = HoldRepeat::default();
@@ -1270,6 +1279,60 @@ mod tests {
         assert_eq!(on_gamepad(None, 0, true, 0, 0.0), PAD_BLOCK_MASK);
         assert_eq!(lock().pad_dir, 0);
         assert_eq!(lock().active_pad_slot, None);
+        POPUP_OPEN.store(false, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn empty_pad_slot_polls_do_not_reset_keyboard_repeat() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        POPUP_OPEN.store(true, Ordering::Relaxed);
+        LAST_FLAGS.store(FOCUSED, Ordering::Relaxed);
+        {
+            let mut st = lock();
+            st.repeat = HoldRepeat::default();
+            st.key_left = false;
+            st.key_right = false;
+            st.pad_dir = 0;
+            st.active_pad_slot = None;
+            st.swallow_keys = 0;
+        }
+
+        // Press keyboard Right; no gamepad owns the popup.
+        assert!(on_key(None, VK_RIGHT, true, 0));
+        let t0 = 1_000_000_000u64;
+        assert_eq!(lock().repeat.step(1, t0), 1);
+
+        // Interleave empty-slot polls (0..4) every 8 ms during the 260 ms initial hold delay.
+        let mut t = t0;
+        for _ in 0..30 {
+            t += 8_000_000; // 240 ms total (< REPEAT_INITIAL_NS)
+            for slot in 0..4 {
+                assert_eq!(on_gamepad(None, slot, false, 0, 0.0), 0);
+            }
+            let step = {
+                let mut st = lock();
+                assert!(st.key_right);
+                let dir = i8::from(st.key_right) - i8::from(st.key_left);
+                st.repeat.step(dir, t)
+            };
+            assert_eq!(step, 0, "empty slot poll must not reset HoldRepeat before initial delay");
+        }
+
+        // Reaching REPEAT_INITIAL_NS fires exactly once; empty polls must not disrupt REPEAT_INTERVAL_NS.
+        assert_eq!(lock().repeat.step(1, t0 + REPEAT_INITIAL_NS), 1);
+        for slot in 0..4 {
+            assert_eq!(on_gamepad(None, slot, false, 0, 0.0), 0);
+        }
+        assert_eq!(
+            lock().repeat.step(1, t0 + REPEAT_INITIAL_NS + REPEAT_INTERVAL_NS - 1),
+            0
+        );
+        assert_eq!(
+            lock().repeat.step(1, t0 + REPEAT_INITIAL_NS + REPEAT_INTERVAL_NS),
+            1
+        );
+
+        assert!(on_key(None, VK_RIGHT, false, 0));
         POPUP_OPEN.store(false, Ordering::Relaxed);
     }
 }
