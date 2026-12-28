@@ -145,7 +145,7 @@ allow_any_https_artwork = false
 | 切换原生低/中/高档位 | `G` | `Y` | 打开电台轮盘时 |
 | 呼出 / 关闭精细音量面板 | **`F8`** *(可自定义)* | **`LS`（左摇杆按压）** *(可自定义)* | 打开电台轮盘且选中本电台时开启（不占用平时游玩按键） |
 | 精细调节音量 | `← / →`（`±1%`），`Shift`（`±5%`） | 十字键 `← / →` 或左摇杆左右 | 精细音量面板打开时（按住方向键期间即使底层轮盘关闭也不会踢出弹窗，调整中不闪现提示条） |
-| 确认并关闭面板 | `Enter` / `Esc` / 再按快捷键 | `A` / `B` / 再按快捷键 | 立即关闭；无操作 **`3s`** 后自动关闭（暂停/失焦也立即关闭） |
+| 确认并关闭面板 | `Enter` / `Esc` / 再按快捷键 | `A` / `B` / 再按快捷键 | 立即关闭；离开轮盘/切台且无操作 **`3s`** 后自动关闭（按住最多 `8s` 硬上限；暂停/失焦立即关闭） |
 | 上一首 / 下一首 | **`J` / `L`** *(可自定义)* | **`X` / `B`** *(默认由 `Skip Buttons (Pad)` 预设控制：`X/B`、`LT/RT`、`UP/DN`、`Custom Action Binding` 或关闭；Actions 手柄栏默认未绑定，因 `PadChord` 仅支持数字按键)* | 打开电台轮盘且选中本电台、开启且未打开音量面板时 |
 | 播放 / 暂停 | **`Ctrl+Alt+K`** *(可自定义，仅键盘)* | 忽略 | 窗口聚焦、未暂停且选中并开启本电台时（未开音量面板） |
 | 步行耳机 / 便携收音机 | **`Ctrl+Shift+H` / `Ctrl+Shift+P`** *(可自定义，仅键盘)* | 忽略 | 窗口聚焦且未暂停时（非轮盘内可用）。与原版 `Spotify Radio` / `YTMusic Radio` 一致的**软件音频覆盖**（不会佩戴 3D 耳机模型或切换游戏电台索引） |
@@ -158,7 +158,7 @@ allow_any_https_artwork = false
 - PengVIn 模组菜单中的选项与说明已改为中英双语（`English / 中文`）。受限于宿主 `ConfigApi` / `ActionsApi` 仅在启动时注册一次且游戏内叠加层字体（`Inter`）不含 CJK 字形，游戏内菜单中中文部分可能显示为 `?`，桌面启动器中可正常显示双语；游戏原生电台名称（`本地(...)` / `Local(...)`）使用游戏自带字体，支持实时切换。
 
 - 请保持内置 **`Radio volume`** 和 **`Spotify Radio`** 关闭，避免原生电台双重增益或重复电台。由于本模组在电台注册表数量变化时会主动禁用，它与**任何添加电台的模组**存在冲突（如 Nubston Radio Manager、Non-Stop-Pop、Yumi Co. Radio、PengFM、Skyline、Kerosene、YTMusic Radio、Custom Radio、Plaza Radio）。
-- 默认键位重叠：`F8`（可改绑）与 ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer 重叠；仅轮盘内生效的按键与 `J`（The Contractor、Brake Check）、`L`（Lightbar、Hair Control、Brake Check）、`LS` / `G`（Game DeVIce）重叠。
+- 默认键位重叠：`F8`（可改绑）与 ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer 重叠；仅轮盘内生效的按键与 `J`（The Contractor、Brake Check）、`L`（Lightbar、Hair Control、Brake Check）、`LS` / `G`（Game DeVIce）重叠；`Ctrl+Shift+P` 与 Brian's Boatworks & Marina（保存装备）重叠。
 - 游玩 Electron 类播放器（如 `folia-major`、`YAQMC`、`Quaver Music`）时，建议最小化到系统托盘以降低 UI 与 GPU 占用。
 - 基于 PengVIn 内置 **Spotify Radio**（作者 Dot）与 **Radio volume** 改造，上游来源包括 **Alex Guale Muñoz** 与 **SardineCat**（`LARP-SpotifyRadio`，参见 PengVIn 的 `THIRD-PARTY.md`），遵循 [GPL-3.0-or-later](LICENSE) 许可证。
 - 随包附带 `pengvin-mod` 的 [MIT 许可证](vendor-v1/pengvin-mod/LICENSE)（发布包内为 `LICENSE-pengvin-mod`）。

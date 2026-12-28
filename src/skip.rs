@@ -130,6 +130,8 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
+    static TEST_GUARD: Mutex<()> = Mutex::new(());
+
     fn reset() {
         PAD_MODE.store(MODE_XB, Ordering::Relaxed);
         CAPS.store(CAP_CONTROL | CAP_PREV | CAP_NEXT, Ordering::Relaxed);
@@ -142,8 +144,7 @@ mod tests {
 
     #[test]
     fn default_mode_is_xb_and_skips_only_when_wheel_active() {
-        static GUARD: Mutex<()> = Mutex::new(());
-        let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         let active = WHEEL | SELECTED | POWERED | FOCUSED;
 
@@ -164,8 +165,7 @@ mod tests {
 
     #[test]
     fn triggers_require_fresh_press_and_respect_hysteresis() {
-        static GUARD: Mutex<()> = Mutex::new(());
-        let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         set_pad_mode(1);
         let active = WHEEL | SELECTED | POWERED | FOCUSED;
@@ -185,8 +185,7 @@ mod tests {
 
     #[test]
     fn capabilities_gate_requests() {
-        static GUARD: Mutex<()> = Mutex::new(());
-        let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         let active = WHEEL | SELECTED | POWERED | FOCUSED;
         set_caps(CAP_CONTROL | CAP_NEXT);

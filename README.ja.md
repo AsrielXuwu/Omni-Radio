@@ -145,7 +145,7 @@ allow_any_https_artwork = false
 | ネイティブ 低/中/高 段階切替 | `G` | `Y` | ラジオホイール表示中 |
 | 細かい音量ポップアップ表示 / 非表示 | **`F8`** *(変更可)* | **`LS`** *(変更可)* | ラジオホイール表示中かつ自局選択時（通常プレイ操作を奪いません） |
 | 音量調整 | `← / →`（`±1%`）、`Shift`（`±5%`） | 十字キー `← / →` または左スティック | 音量ポップアップ表示中（長押し中はホイールが閉じても維持、調整中のトースト重複なし） |
-| 確定して閉じる | `Enter` / `Esc` / トグルキー | `A` / `B` / トグルボタン | 即時終了、または無操作 **`3s`** で自動終了（ポーズ・フォーカス喪失時も即時終了） |
+| 確定して閉じる | `Enter` / `Esc` / トグルキー | `A` / `B` / トグルボタン | 即時終了、またはホイール/局から離れて無操作 **`3s`** で自動終了（長押し上限 `8s`、ポーズ/フォーカス喪失は即時） |
 | 前の曲 / 次の曲 | **`J` / `L`** *(変更可)* | **`X` / `B`** *(デフォルトは `Skip Buttons (Pad)` プリセットで管理: `X/B`、`LT/RT`、`UP/DN`、`Custom Action Binding`、無効。`PadChord` 非対応のため Actions のパッド欄は初期値未設定)* | ホイール表示中・自局選択中・電源 ON・ポップアップ非表示時 |
 | 再生 / 一時停止 | **`Ctrl+Alt+K`** *(変更可・キーボード専用)* | 無視 | フォーカス中・非ポーズ・自局選択かつ電源 ON 時（ポップアップ非表示） |
 | 徒歩時ヘッドホン / ポータブルラジオ | **`Ctrl+Shift+H` / `Ctrl+Shift+P`** *(変更可・キーボード専用)* | 無視 | フォーカス中かつ非ポーズ時（ホイール外でも動作）。オリジナルの `Spotify Radio` / `YTMusic Radio` と同じ**ソフト音声上書き**（3D ヘッドホン装着やゲーム内局切替は行いません） |
@@ -158,6 +158,6 @@ allow_any_https_artwork = false
 - PengVIn 設定メニューのラベル・説明はバイリンガル（`English / 中文`）です。ホスト ABI の制約によりメニュー文言の動的切替は不可で、ゲーム内オーバーレイの `Inter` フォントは CJK 非対応のためゲーム内メニューでは中国語部分が `?` になる場合があります（デスクトップランチャーでは正常表示）。ゲーム内ラジオ局名（`本地(...)` / `Local(...)`）はリアルタイム切替に対応します。
 
 - ゲインの二重適用や局の重複を防ぐため、同梱の **`Radio volume`** と **`Spotify Radio`** は無効のままにしてください。他の Mod がラジオ局を追加すると安全のため自動無効化されるため、ラジオ局を追加するすべての Mod（Nubston Radio Manager、Non-Stop-Pop、Yumi Co. Radio、PengFM、Skyline、Kerosene、YTMusic Radio、Custom Radio、Plaza Radio など）と競合します。
-- デフォルトのキー重複: `F8`（変更可）は ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer と重複し、ホイール表示中は `J`（The Contractor、Brake Check）、`L`（Lightbar、Hair Control、Brake Check）、`LS` / `G`（Game DeVIce）と重複します。
+- デフォルトのキー重複: `F8`（変更可）は ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer と重複し、ホイール表示中は `J`（The Contractor、Brake Check）、`L`（Lightbar、Hair Control、Brake Check）、`LS` / `G`（Game DeVIce）と重複します。`Ctrl+Shift+P` は Brian's Boatworks & Marina（装備保存）と重複します。
 - Electron ベースのプレーヤー（`folia-major`、`YAQMC`、`Quaver Music`）は、プレイ中にシステムトレイへ最小化すると CPU/GPU 負荷を抑えられます。
 - PengVIn 同梱の **Spotify Radio**（Dot 作）および **Radio volume** をベースに、**Alex Guale Muñoz** と **SardineCat**（`LARP-SpotifyRadio`、PengVIn `THIRD-PARTY.md` より）の上流クレジットを含みます。ライセンスは [GPL-3.0-or-later](LICENSE)、同梱の `pengvin-mod` は [MIT ライセンス](vendor-v1/pengvin-mod/LICENSE)（リリースアーカイブでは `LICENSE-pengvin-mod`）です。

@@ -391,7 +391,7 @@ impl NativeMod for OmniRadio {
         let _ = host
             .actions()
             .action("volume-popup", "Volume Popup (Wheel Open) / 精细音量面板（轮盘内）")
-            .description("Wheel open + Omni Radio selected. Default: F8 / LS. L/R +/-1%, Shift +/-5%, D-Pad/Left Stick; A/B/Enter/Esc closes or 3s idle auto-close. / 打开电台轮盘且选中本电台时可用；默认 F8/LS；左右微调，3秒无操作自动关闭。")
+            .description("Wheel open + Omni Radio selected. Default: F8 / LS. L/R +/-1%, Shift +/-5%, D-Pad/Left Stick; A/B/Enter/Esc closes immediately, or auto-closes 3s after leaving the wheel/station without adjusting. / 打开电台轮盘且选中本电台时可用；默认 F8/LS；离开轮盘或切台且停止操作3秒后自动关闭。")
             .default_key(KeyChord::key(VK_F8))
             .default_pad(PadChord::new(PAD_LEFT_THUMB))
             .consume(false)
@@ -532,9 +532,9 @@ impl NativeMod for OmniRadio {
         volume::on_key(Some(s), vk, down, modifiers)
     }
 
-    fn on_gamepad(&self, _slot: u32, connected: bool, pad: &mut Pad) -> u32 {
+    fn on_gamepad(&self, slot: u32, connected: bool, pad: &mut Pad) -> u32 {
         if !connected {
-            return 0;
+            return volume::on_gamepad(SERVICES.get(), slot, false, 0, 0.0);
         }
         let Some(s) = SERVICES.get() else {
             return 0;
@@ -543,7 +543,7 @@ impl NativeMod for OmniRadio {
             return 0;
         }
         let popup_open = volume::popup_open();
-        let consumed = volume::on_gamepad(Some(s), pad.buttons, pad.left_x);
+        let consumed = volume::on_gamepad(Some(s), slot, true, pad.buttons, pad.left_x);
         skip::on_gamepad(
             pad.buttons,
             pad.left_trigger,

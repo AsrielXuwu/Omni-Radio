@@ -8,6 +8,7 @@ use crate::{
 };
 use pengvin_mod::overlay::{Overlay, Utf8};
 use std::{
+    collections::VecDeque,
     fs,
     mem::offset_of,
     path::{Path, PathBuf},
@@ -28,6 +29,8 @@ const REPEAT_INITIAL_NS: u64 = 260_000_000;
 const REPEAT_INTERVAL_NS: u64 = 55_000_000;
 const TOAST_DURATION_NS: u64 = 1_400_000_000;
 const WHEEL_CLOSE_GRACE_NS: u64 = 3_000_000_000;
+const WHEEL_LOST_MAX_NS: u64 = 8_000_000_000;
+const SELF_ECHO_WINDOW_NS: u64 = 1_500_000_000;
 const STICK_THRESHOLD: f32 = 0.55;
 
 const VK_SHIFT: u8 = 0x10;
@@ -46,7 +49,6 @@ const PAD_BLOCK_MASK: u32 = PAD_A | PAD_B | PAD_DPAD_LEFT | PAD_DPAD_RIGHT;
 
 // Fast lock-free snapshots for hot paths.
 static POPUP_OPEN: AtomicBool = AtomicBool::new(false);
-static SYNCING_CONFIG: AtomicBool = AtomicBool::new(false);
 static PERCENT: AtomicU8 = AtomicU8::new(PRESET_MEDIUM);
 static CONFIG_ID: AtomicU32 = AtomicU32::new(0);
 static LAST_FLAGS: AtomicU32 = AtomicU32::new(0);
@@ -114,8 +116,10 @@ struct VolumeState {
     key_right: bool,
     shift: bool,
     pad_dir: i8,
+    active_pad_slot: Option<u32>,
     repeat: HoldRepeat,
     wheel_lost_at: Option<u64>,
+    sent_configs: VecDeque<(u8, u64)>,
 }
 
 static STATE: Mutex<VolumeState> = Mutex::new(VolumeState {
@@ -127,8 +131,10 @@ static STATE: Mutex<VolumeState> = Mutex::new(VolumeState {
     key_right: false,
     shift: false,
     pad_dir: 0,
+    active_pad_slot: None,
     repeat: HoldRepeat { dir: 0, next_at: 0 },
     wheel_lost_at: None,
+    sent_configs: VecDeque::new(),
 });
 
 fn lock() -> std::sync::MutexGuard<'static, VolumeState> {
@@ -176,24 +182,56 @@ pub fn init(data_dir: &Path) {
     st.key_right = false;
     st.shift = false;
     st.pad_dir = 0;
+    st.active_pad_slot = None;
     st.repeat = HoldRepeat::default();
     st.wheel_lost_at = None;
+    st.sent_configs.clear();
 }
 
 pub fn bind_config_id(id: u32) {
     CONFIG_ID.store(id, Ordering::Relaxed);
 }
 
-pub fn set_from_config(val: i64) {
-    if SYNCING_CONFIG.load(Ordering::Acquire) {
-        return;
+fn record_sent_config_at(st: &mut VolumeState, pct: u8, t: u64) {
+    while st
+        .sent_configs
+        .front()
+        .is_some_and(|&(_, ts)| t.saturating_sub(ts) > SELF_ECHO_WINDOW_NS)
+    {
+        st.sent_configs.pop_front();
     }
+    if st.sent_configs.len() >= 16 {
+        st.sent_configs.pop_front();
+    }
+    st.sent_configs.push_back((pct, t));
+}
+
+fn consume_sent_config_echo_at(st: &mut VolumeState, pct: u8, t: u64) -> bool {
+    while st
+        .sent_configs
+        .front()
+        .is_some_and(|&(_, ts)| t.saturating_sub(ts) > SELF_ECHO_WINDOW_NS)
+    {
+        st.sent_configs.pop_front();
+    }
+    if let Some(pos) = st.sent_configs.iter().position(|&(v, _)| v == pct) {
+        st.sent_configs.remove(pos);
+        return true;
+    }
+    false
+}
+
+pub fn set_from_config(val: i64) {
     let pct = val.clamp(0, 100) as u8;
-    PERCENT.store(pct, Ordering::Relaxed);
+    let t = now();
     let to_save = {
-        let st = lock();
+        let mut st = lock();
+        if consume_sent_config_echo_at(&mut st, pct, t) {
+            return;
+        }
+        PERCENT.store(pct, Ordering::Relaxed);
         if !POPUP_OPEN.load(Ordering::Relaxed) {
-            TOAST_UNTIL.store(now() + TOAST_DURATION_NS, Ordering::Relaxed);
+            TOAST_UNTIL.store(t + TOAST_DURATION_NS, Ordering::Relaxed);
         }
         st.path.clone().map(|p| (p, pct))
     };
@@ -202,18 +240,13 @@ pub fn set_from_config(val: i64) {
     }
 }
 
-struct SyncConfigGuard;
-impl Drop for SyncConfigGuard {
-    fn drop(&mut self) {
-        SYNCING_CONFIG.store(false, Ordering::Release);
-    }
-}
-
 fn sync_config_to_host(s: &Services, pct: u8) {
     let id = CONFIG_ID.load(Ordering::Relaxed);
     if id != 0 {
-        SYNCING_CONFIG.store(true, Ordering::Release);
-        let _guard = SyncConfigGuard;
+        {
+            let mut st = lock();
+            record_sent_config_at(&mut st, pct, now());
+        }
         let _ = s.host.config().set_int(id, i64::from(pct));
     }
 }
@@ -272,6 +305,7 @@ pub fn toggle_popup(s: Option<&Services>) {
         st.key_left = false;
         st.key_right = false;
         st.pad_dir = 0;
+        st.active_pad_slot = None;
         st.wheel_lost_at = None;
         if !now_open && st.dirty {
             st.dirty = false;
@@ -296,6 +330,7 @@ pub fn close_popup(s: Option<&Services>) {
         st.key_left = false;
         st.key_right = false;
         st.pad_dir = 0;
+        st.active_pad_slot = None;
         st.wheel_lost_at = None;
         if st.dirty {
             st.dirty = false;
@@ -415,17 +450,50 @@ pub fn on_key(s: Option<&Services>, vk: u8, down: bool, _modifiers: u8) -> bool 
 }
 
 /// Handles gamepad state in ABI v1.6+. Returns consumed button bitmask.
-pub fn on_gamepad(s: Option<&Services>, buttons: u32, left_x: f32) -> u32 {
+/// Releases full-pad stick capture and stops accepting new stick adjustments as soon as
+/// the radio wheel or Omni Radio selection is lost, and clears held state on disconnect.
+pub fn on_gamepad(
+    s: Option<&Services>,
+    slot: u32,
+    connected: bool,
+    buttons: u32,
+    left_x: f32,
+) -> u32 {
+    if !connected {
+        let mut st = lock();
+        if st.active_pad_slot == Some(slot) || st.active_pad_slot.is_none() {
+            st.pad_dir = 0;
+            st.active_pad_slot = None;
+            st.repeat = HoldRepeat::default();
+        }
+        return 0;
+    }
     if !POPUP_OPEN.load(Ordering::Relaxed) {
         return 0;
     }
-    let left = buttons & PAD_DPAD_LEFT != 0 || left_x < -STICK_THRESHOLD;
-    let right = buttons & PAD_DPAD_RIGHT != 0 || left_x > STICK_THRESHOLD;
-    lock().pad_dir = i8::from(right) - i8::from(left);
+    let wheel_active = LAST_FLAGS.load(Ordering::Relaxed) & (WHEEL | SELECTED) == WHEEL | SELECTED;
+    let dpad_left = buttons & PAD_DPAD_LEFT != 0;
+    let dpad_right = buttons & PAD_DPAD_RIGHT != 0;
+    let dpad_dir = i8::from(dpad_right) - i8::from(dpad_left);
+    let stick_dir = if wheel_active {
+        i8::from(left_x > STICK_THRESHOLD) - i8::from(left_x < -STICK_THRESHOLD)
+    } else {
+        0
+    };
+    let next_dir = if dpad_dir != 0 { dpad_dir } else { stick_dir };
+    {
+        let mut st = lock();
+        st.pad_dir = next_dir;
+        if next_dir != 0 {
+            st.active_pad_slot = Some(slot);
+        } else if st.active_pad_slot == Some(slot) {
+            st.active_pad_slot = None;
+        }
+    }
     if buttons & (PAD_A | PAD_B) != 0 {
         close_popup(s);
     }
-    if left_x.abs() > STICK_THRESHOLD {
+    if wheel_active && left_x.abs() > STICK_THRESHOLD {
         u32::MAX
     } else {
         PAD_BLOCK_MASK
@@ -442,14 +510,15 @@ fn should_close_after_grace(
         *wheel_lost_at = None;
         return true;
     }
-    // Keep the popup alive while the user is actively holding Left/Right, because
-    // blocking D-pad Left from the title closes the native radio wheel underneath.
-    if adjusting || (flags & (WHEEL | SELECTED) == WHEEL | SELECTED) {
+    if flags & (WHEEL | SELECTED) == WHEEL | SELECTED {
         *wheel_lost_at = None;
         return false;
     }
+    // Never reset `wheel_lost_at` while the wheel/selection is lost: allow bounded
+    // grace for an existing D-pad/keyboard adjustment, and close after 3s idle or 8s max.
     let since = *wheel_lost_at.get_or_insert(t);
-    t.saturating_sub(since) >= WHEEL_CLOSE_GRACE_NS
+    let elapsed = t.saturating_sub(since);
+    elapsed >= WHEEL_LOST_MAX_NS || (!adjusting && elapsed >= WHEEL_CLOSE_GRACE_NS)
 }
 
 /// Advances step repeats and closes the popup cleanly on pause, focus loss, or once
@@ -856,6 +925,7 @@ mod tests {
 
     #[test]
     fn popup_auto_closes_after_wheel_grace_and_immediately_on_pause_or_blur() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         let mut lost = None;
         let active = WHEEL | SELECTED | FOCUSED;
         assert!(!should_close_after_grace(active, false, 100, &mut lost));
@@ -873,17 +943,24 @@ mod tests {
         ));
         assert_eq!(lost, None);
 
-        // Holding Left/Right while BLOCK_PAD_NAV drops WHEEL must keep the popup open.
+        // Holding D-pad/keyboard Left/Right while WHEEL drops stays open within the bounded cap.
         assert!(!should_close_after_grace(FOCUSED, true, 2_000, &mut lost));
         assert!(!should_close_after_grace(
             FOCUSED,
             true,
-            2_000 + WHEEL_CLOSE_GRACE_NS * 10,
+            2_000 + WHEEL_LOST_MAX_NS - 1,
             &mut lost
         ));
-        assert_eq!(lost, None);
+        // Hard cap closes even if a button remains held past WHEEL_LOST_MAX_NS.
+        assert!(should_close_after_grace(
+            FOCUSED,
+            true,
+            2_000 + WHEEL_LOST_MAX_NS,
+            &mut lost
+        ));
 
-        // Releasing adjustment with wheel closed dismisses cleanly after grace.
+        // Releasing adjustment with wheel closed dismisses cleanly after 3s grace.
+        lost = None;
         assert!(!should_close_after_grace(FOCUSED, false, 5_000, &mut lost));
         assert!(!should_close_after_grace(
             FOCUSED,
@@ -914,16 +991,84 @@ mod tests {
     }
 
     #[test]
+    fn steering_after_closing_wheel_does_not_mask_pad_or_keep_popup_open() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        POPUP_OPEN.store(true, Ordering::Relaxed);
+        LAST_FLAGS.store(FOCUSED, Ordering::Relaxed); // wheel closed
+        {
+            let mut st = lock();
+            st.pad_dir = 0;
+            st.active_pad_slot = None;
+            st.wheel_lost_at = None;
+        }
+        let mut lost = None;
+        for i in 0..300u64 {
+            let consumed = on_gamepad(None, 0, true, 0, 0.75);
+            assert_ne!(consumed, u32::MAX, "steering must not capture the full controller");
+            let adjusting = {
+                let st = lock();
+                assert_eq!(st.pad_dir, 0);
+                st.key_left || st.key_right || st.pad_dir != 0
+            };
+            let t = 1_000 + i * 100_000_000;
+            if should_close_after_grace(FOCUSED, adjusting, t, &mut lost) {
+                POPUP_OPEN.store(false, Ordering::Relaxed);
+                break;
+            }
+        }
+        assert!(!POPUP_OPEN.load(Ordering::Relaxed), "popup must close after grace while steering");
+    }
+
+    #[test]
+    fn disconnecting_controlling_pad_clears_latched_direction() {
+        let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        POPUP_OPEN.store(true, Ordering::Relaxed);
+        LAST_FLAGS.store(WHEEL | SELECTED | FOCUSED, Ordering::Relaxed);
+        PERCENT.store(75, Ordering::Relaxed);
+        assert_eq!(on_gamepad(None, 0, true, PAD_DPAD_RIGHT, 0.0), PAD_BLOCK_MASK);
+        assert_eq!(lock().pad_dir, 1);
+
+        // Disconnect pad 0 mid-adjustment.
+        assert_eq!(on_gamepad(None, 0, false, 0, 0.0), 0);
+        {
+            let st = lock();
+            assert_eq!(st.pad_dir, 0);
+            assert_eq!(st.active_pad_slot, None);
+        }
+        let mut lost = None;
+        assert!(!should_close_after_grace(FOCUSED, false, 1_000, &mut lost));
+        assert!(lost.is_some());
+        assert!(should_close_after_grace(FOCUSED, false, 1_000 + WHEEL_CLOSE_GRACE_NS, &mut lost));
+        POPUP_OPEN.store(false, Ordering::Relaxed);
+    }
+
+    #[test]
     fn config_self_echo_does_not_trigger_toast_or_overwrite() {
         let _g = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         PERCENT.store(75, Ordering::Relaxed);
         TOAST_UNTIL.store(0, Ordering::Relaxed);
         POPUP_OPEN.store(false, Ordering::Relaxed);
-        SYNCING_CONFIG.store(true, Ordering::Release);
-        set_from_config(33);
-        SYNCING_CONFIG.store(false, Ordering::Release);
-        assert_eq!(percent(), 75);
-        assert_eq!(TOAST_UNTIL.load(Ordering::Relaxed), 0);
+        {
+            let mut st = lock();
+            st.sent_configs.clear();
+            record_sent_config_at(&mut st, 33, 1_000_000_000);
+        }
+        // Delayed echo arriving on a later tick after popup already closed is ignored.
+        {
+            let mut st = lock();
+            assert!(consume_sent_config_echo_at(&mut st, 33, 1_200_000_000));
+            assert!(!consume_sent_config_echo_at(&mut st, 33, 1_300_000_000));
+        }
+        // Expired echo is not matched.
+        {
+            let mut st = lock();
+            record_sent_config_at(&mut st, 44, 1_000_000_000);
+            assert!(!consume_sent_config_echo_at(
+                &mut st,
+                44,
+                1_000_000_000 + SELF_ECHO_WINDOW_NS + 1
+            ));
+        }
 
         // External config update while popup is open updates percent without setting toast.
         POPUP_OPEN.store(true, Ordering::Relaxed);

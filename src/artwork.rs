@@ -17,6 +17,8 @@ const CONNECT_TIMEOUT_MS: u32 = 2_000;
 
 struct HttpState {
     active: Option<(u64, i64)>,
+    registering: Option<u64>,
+    early_done: Option<(u64, i64, Option<Vec<u8>>)>,
     completed: Option<(u64, Vec<u8>)>,
     last_error: Option<i32>,
     pending_log: Option<String>,
@@ -24,6 +26,8 @@ struct HttpState {
 
 static STATE: Mutex<HttpState> = Mutex::new(HttpState {
     active: None,
+    registering: None,
+    early_done: None,
     completed: None,
     last_error: None,
     pending_log: None,
@@ -36,15 +40,12 @@ pub fn is_valid_image(bytes: &[u8]) -> bool {
     png || jpeg || webp
 }
 
-fn process_answer(art_gen: u64, handle: i64, answer: Option<&HttpAnswer>, body: &[u8]) {
-    let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    if st.active != Some((art_gen, handle)) {
-        return;
-    }
-    st.active = None;
-    let Some(ans) = answer else {
-        return;
-    };
+fn validate_answer(
+    st: &mut HttpState,
+    answer: Option<&HttpAnswer>,
+    body: &[u8],
+) -> Option<Vec<u8>> {
+    let ans = answer?;
     if ans.error != 0 {
         if st.last_error != Some(ans.error) {
             st.last_error = Some(ans.error);
@@ -53,16 +54,53 @@ fn process_answer(art_gen: u64, handle: i64, answer: Option<&HttpAnswer>, body: 
                 ans.error
             ));
         }
-        return;
+        return None;
     }
     if ans.status != 200 || ans.flags & HTTP_TRUNCATED != 0 {
-        return;
+        return None;
     }
     if body.is_empty() || body.len() > MAX_BYTES || !is_valid_image(body) {
-        return;
+        return None;
     }
     st.last_error = None;
-    st.completed = Some((art_gen, body.to_vec()));
+    Some(body.to_vec())
+}
+
+fn process_answer(art_gen: u64, handle: i64, answer: Option<&HttpAnswer>, body: &[u8]) {
+    let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if st.active == Some((art_gen, handle)) {
+        st.active = None;
+        if let Some(bytes) = validate_answer(&mut st, answer, body) {
+            st.completed = Some((art_gen, bytes));
+        }
+    } else if st.registering == Some(art_gen) {
+        // Host worker finished before api.get returned `handle`; retain until registration completes.
+        let bytes = validate_answer(&mut st, answer, body);
+        st.early_done = Some((art_gen, handle, bytes));
+    }
+}
+
+fn begin_register(art_gen: u64) {
+    let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    st.registering = Some(art_gen);
+    st.early_done = None;
+}
+
+fn finish_register(art_gen: u64, handle: i64) {
+    let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    st.registering = None;
+    if let Some((eg, eh, maybe_bytes)) = st.early_done.take()
+        && eg == art_gen
+        && eh == handle
+    {
+        if let Some(bytes) = maybe_bytes {
+            st.completed = Some((art_gen, bytes));
+        }
+        return;
+    }
+    if handle > 0 {
+        st.active = Some((art_gen, handle));
+    }
 }
 
 unsafe extern "C" fn on_http_done(user: usize, handle: i64, answer: *const HttpAnswer) {
@@ -127,11 +165,10 @@ pub fn update(s: &Services, runtime: *mut c_void) {
                 done: Some(on_http_done),
                 user: art_gen as usize,
             };
+            begin_register(art_gen);
             let handle = unsafe { (api.get)(api.ctx, &req) };
-            if handle > 0 {
-                let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
-                st.active = Some((art_gen, handle));
-            } else {
+            finish_register(art_gen, handle);
+            if handle <= 0 {
                 let err = handle as i32;
                 let msg = {
                     let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -184,6 +221,8 @@ mod tests {
     fn reset() {
         let mut st = STATE.lock().unwrap_or_else(|e| e.into_inner());
         st.active = None;
+        st.registering = None;
+        st.early_done = None;
         st.completed = None;
         st.last_error = None;
         st.pending_log = None;
@@ -232,6 +271,16 @@ mod tests {
         // Valid 200 image is captured.
         STATE.lock().unwrap().active = Some((7, 101));
         process_answer(7, 101, Some(&ok), &png);
-        assert_eq!(STATE.lock().unwrap().completed, Some((7, png)));
+        assert_eq!(STATE.lock().unwrap().completed, Some((7, png.clone())));
+
+        // Fast completion arriving BEFORE api.get returns handle is retained.
+        reset();
+        begin_register(8);
+        process_answer(8, 202, Some(&ok), &png);
+        assert!(STATE.lock().unwrap().completed.is_none());
+        finish_register(8, 202);
+        assert_eq!(STATE.lock().unwrap().completed, Some((8, png)));
+        assert!(STATE.lock().unwrap().active.is_none());
+        assert!(STATE.lock().unwrap().registering.is_none());
     }
 }
