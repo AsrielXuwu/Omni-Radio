@@ -70,6 +70,8 @@ size_t spotify_radio_take_diag(sr_runtime *, char *out, size_t capacity);
 uint32_t spotify_radio_capabilities(sr_runtime *);
 int32_t spotify_radio_info(sr_runtime *, sr_info *);
 size_t spotify_radio_artwork(sr_runtime *, uint64_t revision, unsigned char *, size_t capacity);
+int32_t spotify_radio_take_https_artwork(sr_runtime *, uint64_t *generation, char *url, size_t capacity);
+int32_t spotify_radio_submit_artwork(sr_runtime *, uint64_t generation, const unsigned char *bytes, size_t len);
 void spotify_radio_destroy(sr_runtime *);
 #ifdef __cplusplus
 }

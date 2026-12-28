@@ -27,6 +27,7 @@ pub const NATIVE_MEDIUM_LOUDNESS: f32 = 0.75;
 const REPEAT_INITIAL_NS: u64 = 260_000_000;
 const REPEAT_INTERVAL_NS: u64 = 55_000_000;
 const TOAST_DURATION_NS: u64 = 1_400_000_000;
+const WHEEL_CLOSE_GRACE_NS: u64 = 250_000_000;
 const STICK_THRESHOLD: f32 = 0.55;
 
 const VK_SHIFT: u8 = 0x10;
@@ -113,6 +114,7 @@ struct VolumeState {
     shift: bool,
     pad_dir: i8,
     repeat: HoldRepeat,
+    wheel_lost_at: Option<u64>,
 }
 
 static STATE: Mutex<VolumeState> = Mutex::new(VolumeState {
@@ -125,6 +127,7 @@ static STATE: Mutex<VolumeState> = Mutex::new(VolumeState {
     shift: false,
     pad_dir: 0,
     repeat: HoldRepeat { dir: 0, next_at: 0 },
+    wheel_lost_at: None,
 });
 
 fn lock() -> std::sync::MutexGuard<'static, VolumeState> {
@@ -173,6 +176,7 @@ pub fn init(data_dir: &Path) {
     st.shift = false;
     st.pad_dir = 0;
     st.repeat = HoldRepeat::default();
+    st.wheel_lost_at = None;
 }
 
 pub fn bind_config_id(id: u32) {
@@ -253,6 +257,7 @@ pub fn toggle_popup(s: Option<&Services>) {
         st.key_left = false;
         st.key_right = false;
         st.pad_dir = 0;
+        st.wheel_lost_at = None;
         if !now_open && st.dirty {
             st.dirty = false;
             to_save = st.path.clone().map(|p| (p, PERCENT.load(Ordering::Relaxed)));
@@ -276,6 +281,7 @@ pub fn close_popup(s: Option<&Services>) {
         st.key_left = false;
         st.key_right = false;
         st.pad_dir = 0;
+        st.wheel_lost_at = None;
         if st.dirty {
             st.dirty = false;
             st.path.clone().map(|p| (p, PERCENT.load(Ordering::Relaxed)))
@@ -411,18 +417,35 @@ pub fn on_gamepad(s: Option<&Services>, buttons: u32, left_x: f32) -> u32 {
     }
 }
 
-/// Advances step repeats and closes the popup cleanly only on pause or focus loss
-/// (NOT on single-frame radio wheel flickers!).
+fn should_close_after_grace(flags: u32, t: u64, wheel_lost_at: &mut Option<u64>) -> bool {
+    if flags & FOCUSED == 0 || flags & PAUSED != 0 {
+        *wheel_lost_at = None;
+        return true;
+    }
+    if flags & (WHEEL | SELECTED) == WHEEL | SELECTED {
+        *wheel_lost_at = None;
+        return false;
+    }
+    let since = *wheel_lost_at.get_or_insert(t);
+    t.saturating_sub(since) >= WHEEL_CLOSE_GRACE_NS
+}
+
+/// Advances step repeats and closes the popup cleanly on pause, focus loss, or once
+/// the radio wheel / station selection stays inactive past a short anti-flicker grace window.
 pub fn tick(s: &Services, flags: u32) {
     LAST_FLAGS.store(flags, Ordering::Relaxed);
     if !POPUP_OPEN.load(Ordering::Relaxed) {
         return;
     }
-    if flags & FOCUSED == 0 || flags & PAUSED != 0 {
+    let t = now();
+    let should_close = {
+        let mut st = lock();
+        should_close_after_grace(flags, t, &mut st.wheel_lost_at)
+    };
+    if should_close {
         close_popup(Some(s));
         return;
     }
-    let t = now();
     let changed = {
         let mut st = lock();
         let key_dir = i8::from(st.key_right) - i8::from(st.key_left);
@@ -450,7 +473,6 @@ pub fn tick(s: &Services, flags: u32) {
     for vk in [VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE] {
         s.host.input_ext().block_key(vk);
     }
-    let _ = SELECTED | WHEEL;
 }
 
 #[cfg(test)]
@@ -805,5 +827,46 @@ mod tests {
         assert_eq!(r.step(1, REPEAT_INITIAL_NS + REPEAT_INTERVAL_NS), 1);
         assert_eq!(r.step(-1, REPEAT_INITIAL_NS + REPEAT_INTERVAL_NS + 1), -1);
         assert_eq!(r.step(0, 1_000_000_000), 0);
+    }
+
+    #[test]
+    fn popup_auto_closes_after_wheel_grace_and_immediately_on_pause_or_blur() {
+        let mut lost = None;
+        let active = WHEEL | SELECTED | FOCUSED;
+        assert!(!should_close_after_grace(active, 100, &mut lost));
+        assert_eq!(lost, None);
+
+        // Single-frame wheel flicker keeps popup open.
+        assert!(!should_close_after_grace(SELECTED | FOCUSED, 1_000, &mut lost));
+        assert_eq!(lost, Some(1_000));
+        // Recovering before grace resets the timer.
+        assert!(!should_close_after_grace(active, 1_000 + WHEEL_CLOSE_GRACE_NS - 1, &mut lost));
+        assert_eq!(lost, None);
+
+        // Staying closed past grace dismisses the popup.
+        assert!(!should_close_after_grace(SELECTED | FOCUSED, 5_000, &mut lost));
+        assert!(!should_close_after_grace(
+            SELECTED | FOCUSED,
+            5_000 + WHEEL_CLOSE_GRACE_NS - 1,
+            &mut lost
+        ));
+        assert!(should_close_after_grace(
+            SELECTED | FOCUSED,
+            5_000 + WHEEL_CLOSE_GRACE_NS,
+            &mut lost
+        ));
+
+        // Switching to another station also dismisses after grace.
+        lost = None;
+        assert!(!should_close_after_grace(WHEEL | FOCUSED, 10_000, &mut lost));
+        assert!(should_close_after_grace(
+            WHEEL | FOCUSED,
+            10_000 + WHEEL_CLOSE_GRACE_NS,
+            &mut lost
+        ));
+
+        // Pause or focus loss closes immediately.
+        assert!(should_close_after_grace(active | PAUSED, 20_000, &mut lost));
+        assert!(should_close_after_grace(WHEEL | SELECTED, 20_000, &mut lost));
     }
 }

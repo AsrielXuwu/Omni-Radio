@@ -8,7 +8,7 @@
 
 Un mod nativo de Linux para **PengVIn** (**ABI 1.6+**, compatible con `0.3.2` Stable `1.8` y Unstable `1.9+`) que enruta cualquier reproductor de música de escritorio compatible con **MPRIS (D-Bus) + PipeWire** hacia la rueda de radio dentro del juego. Adaptado de los mods integrados de PengVIn **Spotify Radio** (por Dot, GPL-3.0-or-later) y **Radio volume**.
 
-> Incluye una implementación integrada y sin dependencias de SHA-1 / SHA-256, **eliminando la dependencia directa de `libcrypto.so.3` / `libcrypto.so.4`**, de modo que un único paquete funciona en las principales distribuciones de Linux.
+> Incluye una implementación integrada y sin dependencias de SHA-1 / SHA-256 y usa `host.http` de PengVIn ABI 1.6 (`network = true`) para carátulas HTTPS, **sin dependencias directas de `libcrypto` ni `libcurl`**.
 >
 > Espejo: [`git.gtahub.st/asrielxuwu/Omni-Radio`](https://git.gtahub.st/asrielxuwu/Omni-Radio) (sincronizado automáticamente desde GitHub mediante GitHub Actions al subir a `main` o crear nuevas etiquetas `v*`).
 
@@ -50,14 +50,14 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
 
 ### Opción 3: Compilar desde el código fuente
 
-Dependencias: `dbus`, `pipewire`, `curl`, `pkg-config`, compilador C++20 y Rust (fijado en `1.100.1` en `rust-toolchain.toml`):
+Dependencias: `dbus`, `pipewire`, `pkg-config`, compilador C++20 y Rust (fijado en `1.100.1` en `rust-toolchain.toml`):
 
 ```bash
 # Arch / CachyOS
-sudo pacman -S --needed base-devel pkgconf dbus pipewire curl rust
+sudo pacman -S --needed base-devel pkgconf dbus pipewire rust
 
 # Ubuntu 24.04+ / Debian 13+
-sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev libcurl4-openssl-dev
+sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev
 
 # Probar y compilar
 cargo test --locked
@@ -72,7 +72,7 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 ## Compatibilidad con distribuciones Linux
 
-Los binarios publicados se compilan en `ubuntu-24.04` (PipeWire 1.0, glibc 2.39). Las dependencias dinámicas directas se limitan a `libdbus-1.so.3`, `libpipewire-0.3.so.0`, `libcurl.so.4`, `libstdc++.so.6`, `libgcc_s.so.1`, `libm.so.6` y `libc.so.6`:
+Los binarios publicados se compilan en `ubuntu-24.04` (PipeWire 1.0, glibc 2.39). Las dependencias dinámicas directas se limitan a `libdbus-1.so.3`, `libpipewire-0.3.so.0`, `libstdc++.so.6`, `libgcc_s.so.1`, `libm.so.6` y `libc.so.6`:
 
 | Distribución | Estado | Notas |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ allow_any_https_artwork = false
 - **UI integrada de `Radio volume`:** incluye la fila nativa `VOLUME` y la curva de volumen tanto en vehículos como con auriculares (no necesitas activar el mod integrado `Radio volume`). Al sintonizar Omni Radio muestra el porcentaje junto al nivel nativo (p. ej. `音量（中） (75%)`) y lo restaura al cambiar de emisora.
 - **Sincronización por entidad:** mantiene una línea base independiente por entidad (`ped` / cada vehículo) y solo sincroniza cambios de nivel (`Y`) con la rueda abierta, Omni Radio seleccionado y sin pausa — **entrar o cambiar de vehículo ya no sube el volumen al 100%**.
 - **Volumen fino DSP independiente (0%–100%):** afecta únicamente a Omni Radio sin tocar las emisoras nativas ni el control de volumen del reproductor. Se guarda en `<mods>/.pengvin/data/omni-radio/volume.txt` y se sincroniza con **`Omni Radio Volume (%)`**.
-- **Metadatos y carátulas:** soporta UTF-8 (incluido CJK), portadas locales (`file:///tmp/...`) y HTTPS. Conserva la carátula al navegar por emisoras adyacentes y relee las coordenadas al dibujar para reducir parpadeos.
+- **Metadatos y carátulas:** soporta UTF-8 (incluido CJK), portadas locales (`file:///tmp/...` leídas directamente sin `libcurl`), caché local de Spotify y HTTPS mediante `host.http` de PengVIn ABI 1.6 (`network = true`). Conserva la carátula al navegar por emisoras adyacentes y relee las coordenadas al dibujar para reducir parpadeos.
 - **Reproducción en segundo plano:** conserva la coordinación original de reproducción/pausa de `Spotify Radio` (`backend/controller.h` sin modificar).
 
 ---
@@ -144,12 +144,14 @@ allow_any_https_artwork = false
 | Ajustar volumen fino | `← / →` (`±1%`), `Shift` (`±5%`) | Cruceta `← / →` o stick izquierdo | Con el panel de volumen abierto |
 | Confirmar y cerrar panel | `Enter` / `Esc` / tecla asignada | `A` / `B` / botón asignado | Con el panel de volumen abierto |
 | Pista anterior / siguiente | **`J` / `L`** *(configurable)* | **`X` / `B`** *(predeterminado; cambiable a `LT/RT`, `UP/DN`, personalizado o desactivado en `Skip Buttons (Pad)`)* | Con la rueda abierta, Omni Radio seleccionado, encendido y panel cerrado |
+| Reproducir / Pausar | `Ctrl+Alt+K` | — | Ventana enfocada, sin pausa, Omni Radio seleccionado y encendido |
+| Auriculares / Radio portátil a pie | `Ctrl+Shift+H` / `Ctrl+Shift+P` | — | Ventana enfocada y sin pausa |
 
 ---
 
 ## Notas y créditos
 
-- Mantén desactivados **`Radio volume`** y **`Spotify Radio`** para evitar doble ganancia o emisoras duplicadas; comprueba posibles conflictos con otros mods de radio (YTMusic Radio, Custom Radio, Plaza Radio, etc.).
-- El atajo predeterminado `F8` (reasignable) coincide con ViceDrive, Uno com Escada, FasterMP, Skyline, Webshooters, Friendzone, Menu Mouse y SE Speedometer.
+- Mantén desactivados **`Radio volume`** y **`Spotify Radio`** para evitar doble ganancia o emisoras duplicadas. Como Omni Radio se desactiva si cambia el número de emisoras registradas, es incompatible con cualquier mod que añada emisoras (p. ej. Nubston Radio Manager, Non-Stop-Pop, Yumi Co. Radio, PengFM, Skyline, Kerosene, YTMusic Radio, Custom Radio y Plaza Radio).
+- Solapamientos de teclas por defecto: `F8` (reasignable) coincide con ViceDrive, Uno com Escada, FasterMP, Skyline, Webshooters, Friendzone, Menu Mouse y SE Speedometer; con la rueda abierta coinciden `J` (The Contractor, Brake Check), `L` (Lightbar, Hair Control, Brake Check) y `LS` / `G` (Game DeVIce).
 - Con reproductores basados en Electron (`folia-major`, `YAQMC`, `Quaver Music`), minimizar la ventana a la bandeja reduce el uso de CPU y GPU.
-- Adaptado de **Spotify Radio** (por Dot) y **Radio volume** de PengVIn. Licencia [GPL-3.0-or-later](LICENSE).
+- Adaptado de **Spotify Radio** (por Dot) y **Radio volume** de PengVIn, con crédito a **Alex Guale Muñoz** y **SardineCat** (`LARP-SpotifyRadio`, según `THIRD-PARTY.md` de PengVIn). Licencia [GPL-3.0-or-later](LICENSE); `pengvin-mod` se incluye bajo [licencia MIT](vendor-v1/pengvin-mod/LICENSE) (`LICENSE-pengvin-mod` en el archivo publicado).

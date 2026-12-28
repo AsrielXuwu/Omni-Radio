@@ -93,16 +93,16 @@ check_runtime_libs() {
     cache="$(ldconfig -p 2>/dev/null || true)"
     [ -n "$cache" ] || return 0
     missing=""
-    for soname in libdbus-1.so.3 libpipewire-0.3.so.0 libcurl.so.4; do
+    for soname in libdbus-1.so.3 libpipewire-0.3.so.0; do
         if ! printf '%s\n' "$cache" | grep -qF "$soname"; then
             missing="$missing $soname"
         fi
     done
     if [ -n "$missing" ]; then
         echo "[warn] Missing runtime libraries:$missing"
-        echo "       Arch/CachyOS:  sudo pacman -S dbus pipewire curl"
-        echo "       Ubuntu/Debian: sudo apt install libdbus-1-3 libpipewire-0.3-0 libcurl4"
-        echo "       Fedora:        sudo dnf install dbus-libs pipewire-libs libcurl"
+        echo "       Arch/CachyOS:  sudo pacman -S dbus pipewire"
+        echo "       Ubuntu/Debian: sudo apt install libdbus-1-3 libpipewire-0.3-0"
+        echo "       Fedora:        sudo dnf install dbus-libs pipewire-libs"
     fi
 }
 

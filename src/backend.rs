@@ -121,6 +121,18 @@ unsafe extern "C" {
         bytes: *mut u8,
         capacity: usize,
     ) -> usize;
+    pub fn spotify_radio_take_https_artwork(
+        runtime: *mut c_void,
+        generation: *mut u64,
+        url: *mut c_char,
+        capacity: usize,
+    ) -> i32;
+    pub fn spotify_radio_submit_artwork(
+        runtime: *mut c_void,
+        generation: u64,
+        bytes: *const u8,
+        len: usize,
+    ) -> i32;
     pub fn spotify_radio_destroy(runtime: *mut c_void);
     pub fn spotify_radio_now() -> u64;
     pub fn sr_personal_create() -> *mut c_void;

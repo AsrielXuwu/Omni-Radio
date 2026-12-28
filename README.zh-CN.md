@@ -8,7 +8,7 @@
 
 基于 PengVIn 内置 **Spotify Radio**（作者 Dot，GPL-3.0-or-later）与 **Radio volume** 整合改造的独立 **ABI 1.6+**（兼容 `0.3.2` 稳定版 `1.8` 与 `Unstable` `1.9+`）通用电台模组。通过 **MPRIS (D-Bus) + PipeWire** 将 Linux 上的任意桌面音乐播放器接入游戏内电台轮盘。
 
-> 已内置零依赖 SHA-1 / SHA-256 实现，**不再直接依赖 `libcrypto.so.3` / `libcrypto.so.4`**，单一构建包即可兼容主流 Linux 发行版。
+> 已内置零依赖 SHA-1 / SHA-256 实现，并通过 PengVIn ABI 1.6 `host.http`（`network = true`）拉取 HTTPS 封面，**不再直接依赖 `libcrypto` 或 `libcurl`**，单一构建包即可兼容主流 Linux 发行版。
 >
 > 镜像仓库：[`git.gtahub.st/asrielxuwu/Omni-Radio`](https://git.gtahub.st/asrielxuwu/Omni-Radio)（通过 GitHub Actions 自动同步 `main` 分支与新发布的 `v*` Release）。
 
@@ -50,14 +50,14 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
 
 ### 方式三：从源码编译
 
-运行/编译依赖：`dbus`、`pipewire`、`curl`（及 `pkg-config`、C++20 编译器、由 `rust-toolchain.toml` 固定的 Rust `1.100.1`）：
+运行/编译依赖：`dbus`、`pipewire`（及 `pkg-config`、C++20 编译器、由 `rust-toolchain.toml` 固定的 Rust `1.100.1`）：
 
 ```bash
 # Arch / CachyOS
-sudo pacman -S --needed base-devel pkgconf dbus pipewire curl rust
+sudo pacman -S --needed base-devel pkgconf dbus pipewire rust
 
 # Ubuntu 24.04+ / Debian 13+
-sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev libcurl4-openssl-dev
+sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev
 
 # 编译并测试
 cargo test --locked
@@ -72,7 +72,7 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 ## Linux 发行版兼容性
 
-发布包在 `ubuntu-24.04`（PipeWire 1.0，glibc 2.39）构建，直接动态依赖仅包含 `libdbus-1.so.3`、`libpipewire-0.3.so.0`、`libcurl.so.4`、`libstdc++.so.6`、`libgcc_s.so.1`、`libm.so.6`、`libc.so.6`：
+发布包在 `ubuntu-24.04`（PipeWire 1.0，glibc 2.39）构建，直接动态依赖仅包含 `libdbus-1.so.3`、`libpipewire-0.3.so.0`、`libstdc++.so.6`、`libgcc_s.so.1`、`libm.so.6`、`libc.so.6`：
 
 | 发行版 | 状态 | 说明 |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ allow_any_https_artwork = false
 - **单模组完整集成 `Radio volume`**：内置车机与耳机电台轮盘原生 `VOLUME` 行及响度曲线（无需另开内置 `Radio volume` 模组），选中本电台时直接在原生档位文字后显示百分比（如 **`音量（中） (75%)`**），切走后自动还原。
 - **实体隔离的音量同步**：按实体句柄（`ped` / 各载具）隔离原生响度基线，且仅在打开电台轮盘、选中本电台且未暂停时同步 `Y` 档位变化——**刚进入载具或换车不再误跳到 100%**。
 - **独立精细音量（0%–100%）**：纯模组内 DSP 增益，仅影响 Omni Radio，不改动游戏原生电台或播放器自身滑块；数据自动保存到 `<mods>/.pengvin/data/omni-radio/volume.txt`，并与 **`Omni Radio Volume (%)`** 设置滑块同步。
-- **歌名与封面**：支持中文 UTF-8 标题与歌手、本地临时封面（`file:///tmp/...`）及 HTTPS 封面；左右切换其他电台时保留当前歌曲封面，合成绘制时实时重读轮盘坐标以减少滞后与闪烁。
+- **歌名与封面**：支持中文 UTF-8 标题与歌手、直读本地临时封面（`file:///tmp/...`，无需 `libcurl`）、Spotify 缓存读取，以及通过 PengVIn ABI 1.6 `host.http`（`network = true`）在网络隔离之外拉取 HTTPS 封面；左右切换其他电台时保留当前歌曲封面，合成绘制时实时重读轮盘坐标以减少滞后与闪烁。
 - **后台播放**：保留原版 `Spotify Radio` 的后台播放/暂停协调逻辑（`backend/controller.h` 未改动）。
 
 ---
@@ -144,12 +144,15 @@ allow_any_https_artwork = false
 | 精细调节音量 | `← / →`（`±1%`），`Shift`（`±5%`） | 十字键 `← / →` 或左摇杆左右 | 精细音量面板打开时 |
 | 确认并关闭面板 | `Enter` / `Esc` / 再按快捷键 | `A` / `B` / 再按快捷键 | 精细音量面板打开时 |
 | 上一首 / 下一首 | **`J` / `L`** *(可自定义)* | **`X` / `B`** *(默认，可在 `Skip Buttons (Pad)` 切换 `LT/RT`、`UP/DN`、自定义或关闭)* | 打开电台轮盘且选中本电台、开启且未打开音量面板时 |
+| 播放 / 暂停 | `Ctrl+Alt+K` | — | 窗口聚焦、未暂停且选中并开启本电台时 |
+| 步行耳机 / 便携收音机 | `Ctrl+Shift+H` / `Ctrl+Shift+P` | — | 窗口聚焦且未暂停时 |
 
 ---
 
 ## 使用提示 & 致谢
 
-- 请保持内置 **`Radio volume`** 和 **`Spotify Radio`** 关闭，避免原生电台双重增益或重复电台；如同时使用 YTMusic Radio、Custom Radio 或 Plaza Radio 等其他电台模组请注意排查冲突。
-- 默认 `F8` 快捷键（可改绑）与 ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer 存在按键重叠。
+- 请保持内置 **`Radio volume`** 和 **`Spotify Radio`** 关闭，避免原生电台双重增益或重复电台。由于本模组在电台注册表数量变化时会主动禁用，它与**任何添加电台的模组**存在冲突（如 Nubston Radio Manager、Non-Stop-Pop、Yumi Co. Radio、PengFM、Skyline、Kerosene、YTMusic Radio、Custom Radio、Plaza Radio）。
+- 默认键位重叠：`F8`（可改绑）与 ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer 重叠；仅轮盘内生效的按键与 `J`（The Contractor、Brake Check）、`L`（Lightbar、Hair Control、Brake Check）、`LS` / `G`（Game DeVIce）重叠。
 - 游玩 Electron 类播放器（如 `folia-major`、`YAQMC`、`Quaver Music`）时，建议最小化到系统托盘以降低 UI 与 GPU 占用。
-- 基于 PengVIn 内置 **Spotify Radio**（作者 Dot）与 **Radio volume** 改造，遵循 [GPL-3.0-or-later](LICENSE) 许可证。
+- 基于 PengVIn 内置 **Spotify Radio**（作者 Dot）与 **Radio volume** 改造，上游来源包括 **Alex Guale Muñoz** 与 **SardineCat**（`LARP-SpotifyRadio`，参见 PengVIn 的 `THIRD-PARTY.md`），遵循 [GPL-3.0-or-later](LICENSE) 许可证。
+- 随包附带 `pengvin-mod` 的 [MIT 许可证](vendor-v1/pengvin-mod/LICENSE)（发布包内为 `LICENSE-pengvin-mod`）。

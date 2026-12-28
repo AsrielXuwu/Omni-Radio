@@ -277,7 +277,7 @@ SR_EXPORT size_t spotify_radio_take_diag(sr_runtime *runtime,char *out,size_t ca
         std::unique_lock lock(runtime->diagMutex,std::try_to_lock);
         if (!lock.owns_lock() || runtime->pendingDiag.empty()) return 0;
         text(out,capacity,runtime->pendingDiag);
-        const auto len=std::min(capacity-1,runtime->pendingDiag.size());
+        const auto len=std::strlen(out);
         runtime->pendingDiag.clear();
         return len;
     } catch (...) { return 0; }
@@ -296,6 +296,23 @@ SR_EXPORT int32_t spotify_radio_info(sr_runtime *runtime,sr_info *info) {
 SR_EXPORT size_t spotify_radio_artwork(sr_runtime *runtime,uint64_t revision,unsigned char *bytes,size_t capacity) {
     if (!runtime) return 0;
     try { return runtime->artwork.copy(revision,bytes,capacity); } catch (...) { return 0; }
+}
+SR_EXPORT int32_t spotify_radio_take_https_artwork(sr_runtime *runtime,uint64_t *generation,char *url,size_t capacity) {
+    if (!runtime || !generation || !url || !capacity) return -1;
+    try {
+        std::string nextUrl;
+        if (!runtime->artwork.takeHttpsRequest(*generation,nextUrl)) return 0;
+        if (nextUrl.size()>=capacity) { url[0]=0; return 1; }
+        std::memcpy(url,nextUrl.data(),nextUrl.size());
+        url[nextUrl.size()]=0;
+        return 1;
+    } catch (...) { return -1; }
+}
+SR_EXPORT int32_t spotify_radio_submit_artwork(sr_runtime *runtime,uint64_t generation,const unsigned char *bytes,size_t len) {
+    if (!runtime || !bytes || !len || len>radio::Artwork::maxBytes) return -1;
+    try {
+        return runtime->artwork.submit(generation,std::vector<unsigned char>(bytes,bytes+len)) ? 0 : -2;
+    } catch (...) { return -1; }
 }
 SR_EXPORT void spotify_radio_destroy(sr_runtime *runtime) {
     if (runtime) { delete runtime; claimed.store(false); }

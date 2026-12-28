@@ -8,7 +8,7 @@
 
 **MPRIS (D-Bus) + PipeWire** に対応した任意のデスクトップ音楽プレーヤーをゲーム内ラジオホイールに統合する、Linux ネイティブ **PengVIn** 用 **ABI 1.6+**（`0.3.2` Stable `1.8` / Unstable `1.9+` 対応）汎用ラジオ Mod です。PengVIn 同梱の **Spotify Radio**（Dot 作、GPL-3.0-or-later）と **Radio volume** をベースに統合・拡張しています。
 
-> 外部依存のない SHA-1 / SHA-256 実装を内蔵し、**`libcrypto.so.3` / `libcrypto.so.4` への直接依存を排除**したため、単一のリリースアーカイブで主要な Linux ディストリビューションにそのまま対応します。
+> 外部依存のない SHA-1 / SHA-256 実装を内蔵し、HTTPS アートワークは PengVIn ABI 1.6 `host.http`（`network = true`）経由で取得するため、**`libcrypto` や `libcurl` への直接依存を排除**しています。
 >
 > ミラー: [`git.gtahub.st/asrielxuwu/Omni-Radio`](https://git.gtahub.st/asrielxuwu/Omni-Radio)（GitHub の `main` ブランチおよび新しい `v*` タグの Release が GitHub Actions で自動同期されます）。
 
@@ -50,14 +50,14 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
 
 ### 方法 3: ソースからビルド
 
-必要な依存関係: `dbus`, `pipewire`, `curl`, `pkg-config`, C++20 コンパイラ, Rust（`rust-toolchain.toml` で `1.100.1` に固定）:
+必要な依存関係: `dbus`, `pipewire`, `pkg-config`, C++20 コンパイラ, Rust（`rust-toolchain.toml` で `1.100.1` に固定）:
 
 ```bash
 # Arch / CachyOS
-sudo pacman -S --needed base-devel pkgconf dbus pipewire curl rust
+sudo pacman -S --needed base-devel pkgconf dbus pipewire rust
 
 # Ubuntu 24.04+ / Debian 13+
-sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev libcurl4-openssl-dev
+sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev
 
 # テスト & ビルド
 cargo test --locked
@@ -72,7 +72,7 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 ## Linux ディストリビューション互換性
 
-リリースバイナリは `ubuntu-24.04`（PipeWire 1.0, glibc 2.39）でビルドされており、直接依存ライブラリは `libdbus-1.so.3`、`libpipewire-0.3.so.0`、`libcurl.so.4`、`libstdc++.so.6`、`libgcc_s.so.1`、`libm.so.6`、`libc.so.6` のみです。
+リリースバイナリは `ubuntu-24.04`（PipeWire 1.0, glibc 2.39）でビルドされており、直接依存ライブラリは `libdbus-1.so.3`、`libpipewire-0.3.so.0`、`libstdc++.so.6`、`libgcc_s.so.1`、`libm.so.6`、`libc.so.6` のみです。
 
 | ディストリビューション | 状態 | 備考 |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ allow_any_https_artwork = false
 - **`Radio volume` ホイール UI を統合:** 車両・ヘッドホン双方でネイティブの `VOLUME` 行と音量カーブを内蔵（同梱の `Radio volume` Mod を有効にする必要はありません）。選択時は音量段階の直後にパーセンテージを表示（例: `音量（中） (75%)`）し、他局に切り替えると元に戻ります。
 - **エンティティ単位の音量同期:** `ped` / 各車両ごとにネイティブ音量のベースラインを分離し、ラジオホイール表示中・自局選択中・非ポーズ時のみ `Y` 切替を同期します。**乗車・乗り換え時に音量が 100% にリセットされる問題を防ぎます。**
 - **独立した細かい DSP 音量（0%–100%）:** Mod 内の DSP ゲインのみに適用され、ゲーム内他局やデスクトッププレーヤー本体の音量スライダーには影響しません。`<mods>/.pengvin/data/omni-radio/volume.txt` に保存され、**`Omni Radio Volume (%)`** スライダーと連動します。
-- **曲情報 & アートワーク:** UTF-8（日中韓含む）の曲名・アーティスト名、ローカル一時画像（`file:///tmp/...`）、HTTPS アートワークに対応。隣接局を切り替えてもカバーアートを保持し、描画時にホイール座標を再取得してチラつきや遅延を軽減します。
+- **曲情報 & アートワーク:** UTF-8（日中韓含む）の曲名・アーティスト名、ローカル一時画像（`file:///tmp/...` を `libcurl` なしで直接読込）、Spotify キャッシュ検索、および PengVIn ABI 1.6 `host.http`（`network = true`）経由の HTTPS アートワークに対応。隣接局を切り替えてもカバーアートを保持し、描画時にホイール座標を再取得してチラつきや遅延を軽減します。
 - **バックグラウンド再生:** オリジナルの `Spotify Radio` の再生/一時停止連携ロジック（`backend/controller.h` 無改変）を維持しています。
 
 ---
@@ -144,12 +144,14 @@ allow_any_https_artwork = false
 | 音量調整 | `← / →`（`±1%`）、`Shift`（`±5%`） | 十字キー `← / →` または左スティック | 音量ポップアップ表示中 |
 | 確定して閉じる | `Enter` / `Esc` / トグルキー | `A` / `B` / トグルボタン | 音量ポップアップ表示中 |
 | 前の曲 / 次の曲 | **`J` / `L`** *(変更可)* | **`X` / `B`** *(デフォルト。`Skip Buttons (Pad)` で `LT/RT`、`UP/DN`、カスタム、無効へ変更可)* | ホイール表示中・自局選択中・電源 ON・ポップアップ非表示時 |
+| 再生 / 一時停止 | `Ctrl+Alt+K` | — | フォーカス中・非ポーズ・自局選択かつ電源 ON 時 |
+| 徒歩時ヘッドホン / ポータブルラジオ | `Ctrl+Shift+H` / `Ctrl+Shift+P` | — | フォーカス中かつ非ポーズ時 |
 
 ---
 
 ## 注意事項・クレジット
 
-- ゲインの二重適用や局の重複を防ぐため、同梱の **`Radio volume`** と **`Spotify Radio`** は無効のままにしてください。他のラジオ Mod（YTMusic Radio、Custom Radio、Plaza Radio など）との競合にもご注意ください。
-- デフォルトの `F8` キー（変更可）は ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer と重複します。
+- ゲインの二重適用や局の重複を防ぐため、同梱の **`Radio volume`** と **`Spotify Radio`** は無効のままにしてください。他の Mod がラジオ局を追加すると安全のため自動無効化されるため、ラジオ局を追加するすべての Mod（Nubston Radio Manager、Non-Stop-Pop、Yumi Co. Radio、PengFM、Skyline、Kerosene、YTMusic Radio、Custom Radio、Plaza Radio など）と競合します。
+- デフォルトのキー重複: `F8`（変更可）は ViceDrive、Uno com Escada、FasterMP、Skyline、Webshooters、Friendzone、Menu Mouse、SE Speedometer と重複し、ホイール表示中は `J`（The Contractor、Brake Check）、`L`（Lightbar、Hair Control、Brake Check）、`LS` / `G`（Game DeVIce）と重複します。
 - Electron ベースのプレーヤー（`folia-major`、`YAQMC`、`Quaver Music`）は、プレイ中にシステムトレイへ最小化すると CPU/GPU 負荷を抑えられます。
-- PengVIn 同梱の **Spotify Radio**（Dot 作）および **Radio volume** をベースに改造。ライセンスは [GPL-3.0-or-later](LICENSE) です。
+- PengVIn 同梱の **Spotify Radio**（Dot 作）および **Radio volume** をベースに、**Alex Guale Muñoz** と **SardineCat**（`LARP-SpotifyRadio`、PengVIn `THIRD-PARTY.md` より）の上流クレジットを含みます。ライセンスは [GPL-3.0-or-later](LICENSE)、同梱の `pengvin-mod` は [MIT ライセンス](vendor-v1/pengvin-mod/LICENSE)（リリースアーカイブでは `LICENSE-pengvin-mod`）です。

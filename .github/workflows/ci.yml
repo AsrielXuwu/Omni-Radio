@@ -15,7 +15,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config binutils \
-            libdbus-1-dev libpipewire-0.3-dev libcurl4-openssl-dev
+            libdbus-1-dev libpipewire-0.3-dev
       - uses: dtolnay/rust-toolchain@stable
       - name: Run tests
         run: cargo test --locked
@@ -24,10 +24,12 @@ jobs:
       - name: Verify direct shared library dependencies
         run: |
           readelf -d target/release/libomni_radio.so | grep NEEDED
-          if readelf -d target/release/libomni_radio.so | grep -q 'libcrypto'; then
-            echo "ERROR: libomni_radio.so must not directly depend on libcrypto"
-            exit 1
-          fi
+          for forbidden in libcrypto libcurl; do
+            if readelf -d target/release/libomni_radio.so | grep -q "$forbidden"; then
+              echo "ERROR: libomni_radio.so must not directly depend on $forbidden"
+              exit 1
+            fi
+          done
 
   archlinux:
     runs-on: ubuntu-24.04
@@ -37,7 +39,7 @@ jobs:
       - name: Install build dependencies
         run: |
           pacman -Syu --noconfirm --needed \
-            base-devel git pkgconf binutils dbus pipewire curl rust
+            base-devel git pkgconf binutils dbus pipewire rust
       - uses: actions/checkout@v4
       - name: Run tests
         run: cargo test --locked
@@ -46,7 +48,9 @@ jobs:
       - name: Verify direct shared library dependencies
         run: |
           readelf -d target/release/libomni_radio.so | grep NEEDED
-          if readelf -d target/release/libomni_radio.so | grep -q 'libcrypto'; then
-            echo "ERROR: libomni_radio.so must not directly depend on libcrypto"
-            exit 1
-          fi
+          for forbidden in libcrypto libcurl; do
+            if readelf -d target/release/libomni_radio.so | grep -q "$forbidden"; then
+              echo "ERROR: libomni_radio.so must not directly depend on $forbidden"
+              exit 1
+            fi
+          done

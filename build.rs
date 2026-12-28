@@ -10,7 +10,7 @@ fn main() {
         .warnings_into_errors(true);
     // Emit native dependencies after the static backend so link order also works
     // with toolchains that drop unused dynamic libraries.
-    let libraries: Vec<_> = ["dbus-1", "libpipewire-0.3", "libcurl"]
+    let libraries: Vec<_> = ["dbus-1", "libpipewire-0.3"]
         .into_iter().map(|name| {
             let library = pkg_config::Config::new().cargo_metadata(false)
                 .probe(name).unwrap_or_else(|e| panic!("Omni Radio needs {name}: {e}"));

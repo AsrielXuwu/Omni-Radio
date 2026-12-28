@@ -8,7 +8,7 @@
 
 A universal **ABI 1.6+** native Linux **PengVIn** mod (compatible with `0.3.2` Stable `1.8` and Unstable `1.9+`) that routes any desktop music player supporting **MPRIS (D-Bus) + PipeWire** into the in-game radio wheel. Adapted from PengVIn's built-in **Spotify Radio** (by Dot, GPL-3.0-or-later) and **Radio volume**.
 
-> Ships a dependency-free built-in SHA-1 / SHA-256 implementation with **no direct `libcrypto.so.3` / `libcrypto.so.4` dependency**, so a single release archive works across mainstream Linux distributions.
+> Ships a dependency-free built-in SHA-1 / SHA-256 implementation and uses PengVIn ABI 1.6 `host.http` (`network = true`) for HTTPS cover art — **no direct `libcrypto` or `libcurl` dependency**, so a single release archive works across mainstream Linux distributions.
 >
 > Mirror: [`git.gtahub.st/asrielxuwu/Omni-Radio`](https://git.gtahub.st/asrielxuwu/Omni-Radio) (automatically mirrored from GitHub on pushes to `main` and new `v*` release tags).
 
@@ -50,14 +50,14 @@ curl -fsSL https://github.com/AsrielXuwu/Omni-Radio/releases/latest/download/ins
 
 ### Option 3: Build from Source
 
-Dependencies: `dbus`, `pipewire`, `curl`, `pkg-config`, a C++20 compiler, and Rust (pinned to `1.100.1` via `rust-toolchain.toml`):
+Dependencies: `dbus`, `pipewire`, `pkg-config`, a C++20 compiler, and Rust (pinned to `1.100.1` via `rust-toolchain.toml`):
 
 ```bash
 # Arch / CachyOS
-sudo pacman -S --needed base-devel pkgconf dbus pipewire curl rust
+sudo pacman -S --needed base-devel pkgconf dbus pipewire rust
 
 # Ubuntu 24.04+ / Debian 13+
-sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev libcurl4-openssl-dev
+sudo apt install -y build-essential pkg-config libdbus-1-dev libpipewire-0.3-dev
 
 # Test and build
 cargo test --locked
@@ -72,7 +72,7 @@ install -Dm644 mod.toml icon.svg README.md LICENSE ~/.local/share/PengVIn/mods/o
 
 ## Linux Distribution Compatibility
 
-Release binaries are built on `ubuntu-24.04` (PipeWire 1.0, glibc 2.39). Direct shared library dependencies are limited to `libdbus-1.so.3`, `libpipewire-0.3.so.0`, `libcurl.so.4`, `libstdc++.so.6`, `libgcc_s.so.1`, `libm.so.6`, and `libc.so.6`:
+Release binaries are built on `ubuntu-24.04` (PipeWire 1.0, glibc 2.39). Direct shared library dependencies are limited to `libdbus-1.so.3`, `libpipewire-0.3.so.0`, `libstdc++.so.6`, `libgcc_s.so.1`, `libm.so.6`, and `libc.so.6`:
 
 | Distribution | Status | Notes |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ allow_any_https_artwork = false
 - **Integrated `Radio volume` wheel UI:** includes the native `VOLUME` row and loudness curve for both vehicles and headphones (no need to enable the separate built-in `Radio volume` mod). While tuned to Omni Radio, the fine percentage is displayed inline right after the native tier label (e.g., `音量（中） (75%)`) and restored when switching away.
 - **Entity-scoped volume sync:** tracks native loudness baselines per entity handle (`ped` / each vehicle) and only syncs `Y` tier changes while the radio wheel is open, Omni Radio is selected, and the title is not paused — **entering or switching vehicles no longer resets volume to 100%**.
 - **Independent fine DSP volume (0%–100%):** applied strictly inside the mod's DSP path, affecting only Omni Radio without touching native radio stations or the desktop player's own volume slider. Persisted to `<mods>/.pengvin/data/omni-radio/volume.txt` and synced with the **`Omni Radio Volume (%)`** slider.
-- **Track metadata & cover art:** supports UTF-8 titles/artists (including CJK), local temporary artwork (`file:///tmp/...`), and HTTPS artwork. Preserves the current cover art when browsing adjacent stations and re-reads wheel coordinates at draw time to minimize lag and flicker.
+- **Track metadata & cover art:** supports UTF-8 titles/artists (including CJK), local temporary artwork (`file:///tmp/...` read directly without `libcurl`), Spotify cache lookup, and HTTPS artwork via PengVIn ABI 1.6 `host.http` (`network = true`). Preserves the current cover art when browsing adjacent stations and re-reads wheel coordinates at draw time to minimize lag and flicker.
 - **Background playback coordination:** keeps the original `Spotify Radio` play/pause coordination logic (`backend/controller.h` unchanged).
 
 ---
@@ -144,12 +144,15 @@ allow_any_https_artwork = false
 | Adjust fine volume | `← / →` (`±1%`), `Shift` (`±5%`) | D-Pad `← / →` or Left Stick | Fine-volume popup is open |
 | Confirm & close popup | `Enter` / `Esc` / toggle key | `A` / `B` / toggle button | Fine-volume popup is open |
 | Previous / Next track | **`J` / `L`** *(rebindable)* | **`X` / `B`** *(default; switchable to `LT/RT`, `UP/DN`, custom binding, or disabled via `Skip Buttons (Pad)`)* | Radio wheel is open, Omni Radio is selected, powered on, and popup is closed |
+| Play / Pause | `Ctrl+Alt+K` | — | Focused, unpaused, Omni Radio selected and powered on |
+| Headphones / Portable radio on foot | `Ctrl+Shift+H` / `Ctrl+Shift+P` | — | Focused and unpaused |
 
 ---
 
 ## Notes & Credits
 
-- Keep built-in **`Radio volume`** and **`Spotify Radio`** disabled to avoid duplicate gain or stations. Check for conflicts if you use other radio mods (such as YTMusic Radio, Custom Radio, or Plaza Radio).
-- Default `F8` hotkey (rebindable) overlaps with ViceDrive, Uno com Escada, FasterMP, Skyline, Webshooters, Friendzone, Menu Mouse, and SE Speedometer.
+- Keep built-in **`Radio volume`** and **`Spotify Radio`** disabled to avoid duplicate gain or stations. Because Omni Radio disables itself on unsupported registry counts whenever another mod adds a radio station, it conflicts with any mod that adds a radio station (e.g., Nubston Radio Manager, Non-Stop-Pop, Yumi Co. Radio, PengFM, Skyline, Kerosene, YTMusic Radio, Custom Radio, and Plaza Radio).
+- Default hotkey overlaps: `F8` (rebindable) overlaps with ViceDrive, Uno com Escada, FasterMP, Skyline, Webshooters, Friendzone, Menu Mouse, and SE Speedometer; wheel-scoped shortcuts overlap with `J` (The Contractor, Brake Check), `L` (Lightbar, Hair Control, Brake Check), and `LS` / `G` (Game DeVIce).
 - For Electron-based players (`folia-major`, `YAQMC`, `Quaver Music`), minimizing the player window to the system tray helps reduce CPU/GPU overhead while playing.
-- Adapted from PengVIn's built-in **Spotify Radio** (by Dot) and **Radio volume**. Licensed under [GPL-3.0-or-later](LICENSE).
+- Adapted from PengVIn's built-in **Spotify Radio** (by Dot) and **Radio volume**, with upstream lineage from **Alex Guale Muñoz** and **SardineCat** (`LARP-SpotifyRadio`, per PengVIn's `THIRD-PARTY.md`). Licensed under [GPL-3.0-or-later](LICENSE).
+- Bundles `pengvin-mod` under the [MIT License](vendor-v1/pengvin-mod/LICENSE) (included as `LICENSE-pengvin-mod` in release archives).

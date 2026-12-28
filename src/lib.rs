@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod artwork;
 mod audio;
 mod backend;
 mod input;
@@ -96,6 +97,7 @@ impl Controller {
         self.stopped = true;
         title::HOOK_GATE.store(0, Ordering::Release);
         self.monitor.take();
+        artwork::shutdown(s);
         if self.runtime != 0 {
             unsafe { spotify_radio_destroy(self.runtime as *mut _) };
             self.runtime = 0;
@@ -528,6 +530,7 @@ fn run_tick(player: bool) {
         }
         let mut info = Info::default();
         let info = (spotify_radio_info(c.runtime as *mut _, &mut info) == 0).then_some(info);
+        artwork::update(s, c.runtime as *mut _);
         wheel::publish(c.runtime as *mut _, info.as_ref(), state.flags);
         if let Some(info) = &info {
             c.say(s, info);
@@ -547,6 +550,9 @@ fn shutdown_inner(host: &Host) {
         volume::reset_on_shutdown();
         if let Some(mut c) = controller {
             c.monitor.take();
+            if let Some(s) = SERVICES.get() {
+                artwork::shutdown(s);
+            }
             if c.runtime != 0 {
                 unsafe { spotify_radio_destroy(c.runtime as *mut _) };
                 c.runtime = 0;
